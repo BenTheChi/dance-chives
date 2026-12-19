@@ -586,23 +586,24 @@ export default async function EventPage({ params }: PageProps) {
                       )}
                     </div>
 
-                    {/* Style badges */}
-                    <div className="flex flex-wrap gap-2 mb-6 sm:mb-10 justify-center">
-                      <ContributableFact
-                        eventId={event.id}
-                        kind="styles"
-                        isGap={eventStyles.length === 0}
-                        canContribute={canContribute}
-                        gapLabel="Add styles"
-                        gapSize="md"
-                        currentStyles={eventStyles}
-                      >
-                        <span className="flex flex-wrap gap-2 justify-center">
-                          {eventStyles.map((style) => (
-                            <StyleBadge key={style} style={style} />
-                          ))}
-                        </span>
-                      </ContributableFact>
+                    {/* Style badges, then the same "add" box the other facts
+                        use. An event often has more styles than the ones we
+                        found, so members keep the box once there are some. */}
+                    <div className="flex flex-wrap gap-2 mb-6 sm:mb-10 items-center justify-center">
+                      {eventStyles.map((style) => (
+                        <StyleBadge key={style} style={style} />
+                      ))}
+                      {(eventStyles.length === 0 || canContribute) && (
+                        <ContributableFact
+                          eventId={event.id}
+                          kind="styles"
+                          isGap
+                          canContribute={canContribute}
+                          gapLabel="Add styles"
+                          gapSize={eventStyles.length === 0 ? "md" : "sm"}
+                          currentStyles={eventStyles}
+                        />
+                      )}
                     </div>
 
                     {/* Dates, Location, Cost, Prize - dynamic layout */}
