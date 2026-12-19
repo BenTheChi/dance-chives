@@ -214,6 +214,18 @@ describe("city corrections", () => {
     expect(mockGraph.setEventCityInGraph).toHaveBeenCalledWith("e1", OSAKA);
   });
 
+  it("updates the event's country along with its city", async () => {
+    signedInAs("u1");
+
+    await applyCityCorrection("e1", OSAKA);
+
+    expect(mockPrisma.eventCard.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ countryCode: "JP" }),
+      }),
+    );
+  });
+
   it("rejects the correction when the city cannot be resolved", async () => {
     signedInAs("u1");
     mockResolveCity.mockRejectedValue(

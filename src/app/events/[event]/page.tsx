@@ -30,6 +30,8 @@ import { normalizeStyleNames } from "@/lib/utils/style-utils";
 import { prisma } from "@/lib/primsa";
 import { ContributableFact } from "@/components/events/ContributableFact";
 import { hasCityGap } from "@/lib/utils/event-gaps";
+import { getCountryName } from "@/lib/utils/countries";
+import { CountryFlag } from "@/components/CountryFlag";
 import { formatEventDate } from "@/lib/utils/date-display";
 
 type PageProps = {
@@ -363,11 +365,13 @@ export default async function EventPage({ params }: PageProps) {
     select: {
       datePrecision: true,
       cityId: true,
+      countryCode: true,
       videoCount: true,
       sectionCount: true,
       thumbnailVideoSrc: true,
     },
   });
+  const countryName = getCountryName(eventCard?.countryCode);
   const datePrecision = (eventCard?.datePrecision ??
     "day") as "day" | "month" | "year";
 
@@ -535,7 +539,7 @@ export default async function EventPage({ params }: PageProps) {
               <div className="w-full sm:flex-2 lg:max-w-[800px]">
                 <section className="border-2 border-primary-light py-4 px-4 bg-primary-dark rounded-sm w-full flex flex-col">
                   <div className="flex flex-col items-center">
-                    {/* City | Event type. A missing city becomes an
+                    {/* City | Country | Event type. A missing city becomes an
                         invitation rather than a blank — 249 events have none,
                         and someone who watched the footage may recognise it. */}
                     <div className="flex flex-row gap-5 items-center justify-center mb-2 flex-wrap">
@@ -554,6 +558,13 @@ export default async function EventPage({ params }: PageProps) {
                           {formatCityDisplayLabel(event.eventDetails.city)}
                         </h2>
                       </ContributableFact>
+
+                      {countryName && (
+                        <span className="inline-flex items-center gap-2 font-bold">
+                          <CountryFlag code={eventCard?.countryCode} decorative />
+                          {countryName}
+                        </span>
+                      )}
 
                       {event.eventDetails.eventType && (
                         <h3>{event.eventDetails.eventType}</h3>

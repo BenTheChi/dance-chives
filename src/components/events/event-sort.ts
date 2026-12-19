@@ -1,10 +1,13 @@
 import { TEventCard } from "@/types/event";
+import { getCountryName } from "@/lib/utils/countries";
+import { hasCityGap } from "@/lib/utils/event-gaps";
 
 /** Fields the events list can be ordered by. Order here drives the picker. */
 export const EVENT_SORT_FIELDS = [
   "date",
   "title",
   "city",
+  "country",
   "videoCount",
   "sectionCount",
   "eventType",
@@ -49,6 +52,7 @@ const FIELD_LABELS: Record<EventSortField, string> = {
   title: "Title",
   eventType: "Type",
   city: "City",
+  country: "Country",
   videoCount: "Videos",
   sectionCount: "Sections",
 };
@@ -69,6 +73,7 @@ const DIRECTION_LABELS: Record<
   title: { asc: "A–Z", desc: "Z–A" },
   eventType: { asc: "A–Z", desc: "Z–A" },
   city: { asc: "A–Z", desc: "Z–A" },
+  country: { asc: "A–Z", desc: "Z–A" },
   videoCount: { desc: "Most first", asc: "Fewest first" },
   sectionCount: { desc: "Most first", asc: "Fewest first" },
 };
@@ -123,7 +128,10 @@ export function sortEvents(
       case "eventType":
         return event.eventType || "";
       case "city":
-        return event.city || "";
+        // A country-only event carries its country's name in `city`.
+        return hasCityGap(event.cityId, event.city) ? "" : event.city;
+      case "country":
+        return getCountryName(event.countryCode);
       default:
         return "";
     }

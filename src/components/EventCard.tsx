@@ -8,6 +8,7 @@ import { EventShareSaveButtons } from "@/components/events/EventShareSaveButtons
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
 import { formatEventDate } from "@/lib/utils/date-display";
 import { EventThumbnail } from "@/components/events/EventThumbnail";
+import { CountryFlag } from "@/components/CountryFlag";
 
 interface EventCardProps extends TEventCard {
   href?: string; // Optional href for the title link, defaults to /events/${id}
@@ -22,6 +23,7 @@ export function EventCard({
   datePrecision,
   city,
   cityId,
+  countryCode,
   styles,
   href,
   isSaved,
@@ -82,7 +84,8 @@ export function EventCard({
             </div>
             <div className="flex flex-col gap-1 items-end">
               {eventType && <span className="!text-[12px] ">{eventType}</span>}
-              {city && <span className="!text-[12px] ">{city}</span>}
+              {city && <span className="!text-[12px] text-right">{city}</span>}
+              <CountryFlag code={countryCode} />
             </div>
           </div>
 

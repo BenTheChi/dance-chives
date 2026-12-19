@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TEventCard } from "@/types/event";
 import { formatEventDate } from "@/lib/utils/date-display";
 import { EventThumbnail } from "./EventThumbnail";
-import { GapAffordance } from "./GapAffordance";
+import { CountryFlag } from "@/components/CountryFlag";
+import { ContributableFact } from "./ContributableFact";
 import { hasCityGap } from "@/lib/utils/event-gaps";
 import {
   defaultDirectionFor,
@@ -42,6 +44,7 @@ const COLUMNS: Array<{
   { label: "Event", width: "w-[300px]", field: "title" },
   { label: "Date", width: "w-[130px]", field: "date" },
   { label: "City", width: "w-[180px]", field: "city" },
+  { label: "Country", width: "w-[105px]", field: "country" },
   { label: "Styles", width: "w-[210px]", hideBelow: "lg" },
   { label: "Videos", width: "w-[90px]", field: "videoCount", align: "right" },
   {
@@ -65,6 +68,8 @@ export function EventTableView({
   onSortChange,
 }: EventTableViewProps) {
   const router = useRouter();
+  const { data: session } = useSession();
+  const canContribute = Boolean(session?.user?.id);
   const cellClassName = "px-3 py-2 text-sm font-medium";
   const sortable = Boolean(sort && onSortChange);
 
@@ -88,6 +93,24 @@ export function EventTableView({
 
     onSortChange({ field, direction: defaultDirectionFor(field) });
   };
+
+  // The row opens the event on click, and clicks inside the correction dialog
+  // reach the row too: React passes them up from a portal to its parent.
+  const gap = (
+    event: TEventCard,
+    kind: "city" | "date" | "styles",
+    gapLabel: string,
+  ) => (
+    <span onClick={(e) => e.stopPropagation()}>
+      <ContributableFact
+        eventId={event.id}
+        kind={kind}
+        isGap
+        canContribute={canContribute}
+        gapLabel={gapLabel}
+      />
+    </span>
+  );
 
   const hiddenClass = (hideBelow?: "sm" | "lg") =>
     hideBelow === "lg"
@@ -258,17 +281,26 @@ export function EventTableView({
                     {event.date ? (
                       formatEventDate(event.date, event.datePrecision)
                     ) : (
-                      <GapAffordance label="Add date" />
+                      gap(event, "date", "Add date")
                     )}
                   </td>
 
                   <td className={cn(cellClassName, "whitespace-nowrap")}>
                     {cityGap ? (
-                      <GapAffordance label="Add city" />
+                      gap(event, "city", "Add city")
                     ) : (
                       <span className="block truncate" title={event.city}>
                         {event.city}
                       </span>
+                    )}
+                  </td>
+
+                  {/* Separate from the city: many events know only this. */}
+                  <td className={cellClassName}>
+                    {event.countryCode ? (
+                      <CountryFlag code={event.countryCode} />
+                    ) : (
+                      "-"
                     )}
                   </td>
 
@@ -287,7 +319,7 @@ export function EventTableView({
                         )}
                       </span>
                     ) : (
-                      <GapAffordance label="Add styles" />
+                      gap(event, "styles", "Add styles")
                     )}
                   </td>
 

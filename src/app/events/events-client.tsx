@@ -234,6 +234,7 @@ export function EventsClient({
           event.title,
           event.series,
           event.city,
+          getCountryName(event.countryCode),
           event.eventType,
           ...(event.styles || []),
         ]
