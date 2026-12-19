@@ -10,6 +10,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Form } from "@/components/ui/form";
 import { CitySearchInput } from "@/components/CitySearchInput";
 import { StyleMultiSelect } from "@/components/ui/style-multi-select";
 import {
@@ -134,23 +135,26 @@ function CityCorrection({
   }
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-      className="space-y-4"
-    >
-      <CitySearchInput
-        control={form.control}
-        name="city"
-        label="City"
-        value={city}
-        onChange={(value) => form.setValue("city", value)}
-        placeholder="Search for the city…"
-      />
-      <Actions pending={pending} disabled={!city} onCancel={onDone} />
-    </form>
+    // CitySearchInput reads the form from context and throws without this.
+    <Form {...form}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+        className="space-y-4"
+      >
+        <CitySearchInput
+          control={form.control}
+          name="city"
+          label="City"
+          value={city}
+          onChange={(value) => form.setValue("city", value)}
+          placeholder="Search for the city…"
+        />
+        <Actions pending={pending} disabled={!city} onCancel={onDone} />
+      </form>
+    </Form>
   );
 }
 
