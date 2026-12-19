@@ -2,6 +2,7 @@ import { prisma } from "@/lib/primsa";
 import { Prisma } from "@prisma/client";
 import { EventType, TEventCard } from "@/types/event";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
+import { formatCityDisplayLabel } from "@/lib/utils/city-display";
 
 export async function getEventCards(): Promise<TEventCard[]> {
   const rows = await prisma.eventCard.findMany({
@@ -30,16 +31,29 @@ export async function getEventCards(): Promise<TEventCard[]> {
     return {
       id: r.eventId,
       title: r.title,
-      series: undefined,
+      series: r.series ?? undefined,
       imageUrl: r.posterUrl ?? undefined,
       date: r.displayDateLocal ?? "",
-      city: r.cityName ?? "",
+      datePrecision: (r.datePrecision ?? "day") as TEventCard["datePrecision"],
+      city: r.cityName
+        ? formatCityDisplayLabel({
+            id: r.cityId ?? undefined,
+            name: r.cityName,
+            region: r.region ?? "",
+            countryCode: r.countryCode ?? "",
+          })
+        : "",
       cityId: r.cityId ?? undefined,
+      countryCode: r.countryCode ?? undefined,
       styles: normalizeStyleNames(r.styles ?? [], { strict: false }),
       eventType: r.eventType ? (r.eventType as unknown as EventType) : undefined,
       additionalDatesCount: r.additionalDatesCount ?? 0,
       status: ((r as any).status as "hidden" | "visible") || "visible",
       hasVideos: eventIdsWithVideos.has(r.eventId),
+      thumbnailVideoSrc: r.thumbnailVideoSrc ?? undefined,
+      thumbnailTier: (r.thumbnailTier ?? undefined) as TEventCard["thumbnailTier"],
+      videoCount: r.videoCount ?? 0,
+      sectionCount: r.sectionCount ?? 0,
     };
   });
 }
@@ -170,14 +184,27 @@ export async function getUpcomingEventCards(limit: number = 3): Promise<TEventCa
   return sortedEventCards.map((r) => ({
     id: r.eventId,
     title: r.title,
-    series: undefined,
+    series: r.series ?? undefined,
     imageUrl: r.posterUrl ?? undefined,
     date: r.displayDateLocal ?? "",
-    city: r.cityName ?? "",
+    datePrecision: (r.datePrecision ?? "day") as TEventCard["datePrecision"],
+    city: r.cityName
+      ? formatCityDisplayLabel({
+          id: r.cityId ?? undefined,
+          name: r.cityName,
+          region: r.region ?? "",
+          countryCode: r.countryCode ?? "",
+        })
+      : "",
     cityId: r.cityId ?? undefined,
+    countryCode: r.countryCode ?? undefined,
     styles: normalizeStyleNames(r.styles ?? [], { strict: false }),
     eventType: r.eventType ? (r.eventType as unknown as EventType) : undefined,
     additionalDatesCount: r.additionalDatesCount ?? 0,
     status: ((r as any).status as "hidden" | "visible") || "visible",
+    thumbnailVideoSrc: r.thumbnailVideoSrc ?? undefined,
+    thumbnailTier: (r.thumbnailTier ?? undefined) as TEventCard["thumbnailTier"],
+    videoCount: r.videoCount ?? 0,
+    sectionCount: r.sectionCount ?? 0,
   }));
 }

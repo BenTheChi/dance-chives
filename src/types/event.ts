@@ -1,4 +1,5 @@
 import { City } from "./city";
+import { ThumbnailTier } from "@/lib/utils/event-thumbnail";
 import { UserSearchItem } from "./user";
 import { Image } from "./image";
 import { Video } from "./video";
@@ -27,6 +28,8 @@ export interface EventDate {
 // EventDetails interface - unified properties for all event types
 export interface EventDetails {
   title: string;
+  /** Edition-agnostic series name (e.g. "Freestyle Session"). Optional; not surfaced in UI yet. */
+  series?: string;
   description?: string;
   schedule?: string;
   location?: string;
@@ -122,11 +125,30 @@ export interface TEventCard {
   series?: string;
   imageUrl?: string;
   date: string;
+  datePrecision?: "day" | "month" | "year"; // How much of `date` is real (year-only auto-imports)
   city: string;
   cityId?: string;
+  /**
+   * ISO 3166-1 alpha-2. Present for country-only events too, whose cityId is
+   * the `unknown` sentinel — that is the point: it is the only handle the
+   * location filter has on them, since sentinels are excluded from the city
+   * picker.
+   */
+  countryCode?: string;
   styles: string[];
   eventType?: EventType;
   additionalDatesCount?: number; // Number of additional dates beyond the first one
   status?: "hidden" | "visible"; // Event visibility status
   hasVideos?: boolean; // Whether the event has any sections with videos
+  /**
+   * YouTube id backing this event's thumbnail, resolved at publish time by the
+   * ladder in `lib/utils/event-thumbnail.ts`. There are no posters in the
+   * archive, so this is what every card and row actually renders.
+   */
+  thumbnailVideoSrc?: string;
+  /** Which rung chose it — `trailer` | `bracket` | `any`. */
+  thumbnailTier?: ThumbnailTier;
+  /** Rolled up from the event's sections at publish time. */
+  videoCount?: number;
+  sectionCount?: number;
 }

@@ -42,6 +42,13 @@ model User {
   // Notification relationships
   notifications Notification[]
 
+  // Channel submissions are deliberately NOT related to a user — they are
+  // public and detached. See the ChannelSubmission model.
+
+  // Fact corrections submitted against published events
+  contributions         Contribution[] @relation("ContributionAuthor")
+  revertedContributions Contribution[] @relation("ContributionReverter")
+
   // Request approvals
   requestApprovals RequestApproval[]
 
@@ -153,6 +160,9 @@ model EventCard {
   eventId String @id
 
   title     String
+  /// Edition-agnostic series name (e.g. "Freestyle Session"); optional,
+  /// mirrors the Neo4j Event.series property. Not surfaced in UI yet.
+  series    String?
   eventType String?
 
   cityId        String?
@@ -164,6 +174,14 @@ model EventCard {
   posterUrl String?
   ig        String? @unique @map("IG")
 
+  /// YouTube id of the video whose thumbnail represents this event, and which
+  /// rung of the resolution ladder chose it (trailer | bracket | any). Resolved
+  /// at publish time rather than at render: picking it live costs a graph
+  /// traversal per card, which the list view cannot afford.
+  /// See src/lib/utils/event-thumbnail.ts for the ladder.
+  thumbnailVideoSrc String?
+  thumbnailTier     String?
+
   // Denormalized tags for fast card rendering / filtering
   styles String[] @default([])
 
@@ -171,8 +189,17 @@ model EventCard {
   displayDateLocal     String?
   additionalDatesCount Int     @default(0)
 
+  /// How much of displayDateLocal is real: auto-imported events often only
+  /// know their year. Drives honest rendering ("2019" vs "01/01/19").
+  datePrecision String @default("day")
+
   /// Event visibility status
   status String @default("visible")
+
+  /// Rolled up from SectionCard at publish time so the list view can show
+  /// "76 videos across 4 sections" without an aggregate per row.
+  videoCount   Int @default(0)
+  sectionCount Int @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -426,21 +453,6 @@ enum SubmissionStatus {
   rejected
 }
 
-enum PlaylistSubmissionStatus {
-  waiting
-  parsing
-  reviewing
-  failed
-  approved
-  rejected
-  auto_approved
-}
-
-enum PlaylistParserMode {
-  segment
-  ai
-}
-
 model Job {
   id          String    @id @default(cuid())
   status      JobStatus @default(pending)
@@ -454,17 +466,6 @@ model Job {
   @@index([createdAt])
   @@index([expiresAt])
   @@map("jobs")
-}
-
-model DanceStyle {
-  id        Int      @id @default(autoincrement())
-  name      String   @unique
-  slug      String   @unique
-  aliases   String[] @default([])
-  createdAt DateTime @default(now())
-
-  @@index([slug])
-  @@map("dance_styles")
 }
 
 model React {
@@ -508,6 +509,77 @@ model Submission {
   @@map("submissions")
 }
 
+/// A member-submitted YouTube channel we might not be archiving yet.
+///
+/// Deliberately NOT written straight into `channel_discovery_channel`: that
+/// table has no proposed state — `is_active` is, in the manager's own words,
+/// "a claim about the world" and the rules engine gates ingest on it — so a
+/// public write there would enrol an unvetted channel into the pipeline. This
+/// table holds the claim until a human promotes it.
+model ChannelSubmission {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Canonical channel URL, and the raw text as pasted (kept for diagnosing
+  /// a parse that went wrong).
+  channelUrl String
+  rawInput   String
+
+  /// Resolved from the YouTube API when a key is configured. Null means
+  /// unresolved, not absent — the submission still stands on its URL.
+  youtubeChannelId String?
+  channelName      String?
+  videoCount       Int?
+
+  /// True when the channel is already in `channel_discovery_channel`. Recorded
+  /// at submit time so a duplicate can be answered instantly and honestly
+  /// rather than silently discarded.
+  alreadyArchived Boolean @default(false)
+
+  /// Deliberately NOT tied to a user. The review status is the gate — nothing
+  /// acts on a row until a human accepts it in the manager — so membership was
+  /// a second, redundant one, and the members-only form produced zero
+  /// submissions while it was live. Detached also means a submission survives
+  /// the deletion of whatever account happened to send it: it is an archival
+  /// claim about the world, not a piece of someone's profile.
+  ///
+  /// Kept only for abuse triage. Never displayed, never used to identify a
+  /// person.
+  submitterIp String?
+
+  status ChannelSubmissionStatus @default(pending)
+  notes  String?
+
+  /// One row per channel: a second submitter updates the same claim rather
+  /// than stacking another, and rejection is recorded against this value, so
+  /// it has to identify the channel's standing decision.
+  ///
+  /// The real constraint is a PARTIAL unique index —
+  /// `UNIQUE (youtubeChannelId) WHERE youtubeChannelId IS NOT NULL` — created
+  /// by migration, because Prisma cannot express a partial index. It is
+  /// deliberately not declared as `@@unique` here: Postgres already treats
+  /// nulls as distinct, so the two agree in practice, but writing it as a
+  /// plain unique would make this file claim a constraint whose real shape
+  /// lives in SQL. The null case is load-bearing rather than incidental —
+  /// `youtubeChannelId` is null whenever the YouTube lookup failed, and
+  /// refusing those submissions would discard leads for a reason the submitter
+  /// can neither see nor fix. They fall back to `channelUrl` and are deduped
+  /// by eye in review.
+  @@index([youtubeChannelId])
+  @@index([channelUrl])
+  @@index([status])
+  @@index([createdAt])
+  @@map("channel_submissions")
+}
+
+enum ChannelSubmissionStatus {
+  pending
+  accepted
+  rejected
+  duplicate
+}
+
 model Reviewing {
   id           String   @id @default(cuid())
   updatedAt    DateTime @updatedAt
@@ -519,38 +591,47 @@ model Reviewing {
   @@map("reviewing")
 }
 
-model PlaylistSubmission {
-  id                    String                   @id @default(cuid())
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
-  status                PlaylistSubmissionStatus @default(waiting)
-  parserMode            PlaylistParserMode?
-  parseAttempts         Int                      @default(0)
-  lastParseStartedAt    DateTime?
-  lastParseFinishedAt   DateTime?
-  lastParseErrorCode    String?
-  lastParseErrorMessage String?
-  lastParserProviders   Json?
-  playlistUrl           String
-  playlistId            String                   @unique
-  eventId               String?
+/// A single factual correction against a published event.
+///
+/// Corrections are deliberately NOT routed through page ownership: most events
+/// are auto-published and have no creator, so `canUpdateEvent` can never pass
+/// for a stranger. A correction is a fact, not an edit.
+///
+/// `oldValue` is load-bearing — it is the only thing that makes a revert
+/// possible, and the audit trail is the only safety mechanism here. A row that
+/// cannot reconstruct the prior state is a bug, not a degraded record. It is
+/// captured inside the same transaction that writes the new value.
+model Contribution {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
 
-  reviewing PlaylistReviewing?
+  eventId   String
+  sectionId String?
+  videoId   String?
 
+  /// city | date | styles | title | series | participant
+  field    String
+  /// Exact prior value — never null in practice; nullable only for fields that
+  /// genuinely had no value before (an unset city).
+  oldValue Json?
+  newValue Json
+  /// Optional supporting URL or note supplied by the member.
+  evidence String?
+
+  /// Never null — members only. Anonymous writes are rejected at the server
+  /// action, not merely hidden in the UI.
+  userId String
+  user   User   @relation("ContributionAuthor", fields: [userId], references: [id])
+
+  /// applied | reverted | superseded
+  status     String    @default("applied")
+  revertedBy String?
+  reverter   User?     @relation("ContributionReverter", fields: [revertedBy], references: [id])
+  revertedAt DateTime?
+
+  @@index([eventId])
+  @@index([userId])
+  @@index([field, createdAt])
   @@index([status])
-  @@index([createdAt])
-  @@index([updatedAt])
-  @@map("playlist_submissions")
-}
-
-model PlaylistReviewing {
-  id           String   @id @default(cuid())
-  updatedAt    DateTime @updatedAt
-  submissionId String   @unique @map("submission_id")
-  eventJson    Json     @map("event_json")
-  parseJson    Json?    @map("parse_json")
-
-  submission PlaylistSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-
-  @@map("playlist_reviewing")
+  @@map("contributions")
 }

@@ -1,43 +1,21 @@
-// Fallback list used at build time, in tests, and if the DB is unreachable.
-// Source of truth is the dance_styles Postgres table. Do not add styles here —
-// run the sync script in dance-chives-manager instead.
-export const DANCE_STYLES = [
-  "Animation",
-  "Breaking",
-  "Dancehall",
-  "Hip Hop",
-  "House",
-  "Chicago Footwork",
-  "Hustle",
-  "Jazz",
-  "Jookin",
-  "Krump",
-  "Locking",
-  "Litefeet",
-  "Open Styles",
-  "Popping",
-  "Salsa",
-  "Shuffling",
-  "Swing",
-  "Turfing",
-  "Tutting",
-  "Voguing",
-  "Waacking",
-  "Waving",
-] as const;
+// The style whitelist is GENERATED from the dance_styles table — the single
+// style registry shared with the auto-manager. To add or change styles, use
+// the auto-manager's Filament (Rules > Dance Styles), then run
+// `npm run styles:generate`. Never hand-edit the generated file.
+export { DANCE_STYLES, type DanceStyle } from "./dance-styles.generated";
 
-export type DanceStyle = string;
+import { DANCE_STYLES, type DanceStyle } from "./dance-styles.generated";
 
-export function isValidDanceStyle(
-  style: string,
-  against: string[] = [...DANCE_STYLES]
-): style is DanceStyle {
-  return against.includes(style);
+/**
+ * Validates if a string is a valid dance style
+ */
+export function isValidDanceStyle(style: string): style is DanceStyle {
+  return DANCE_STYLES.includes(style as DanceStyle);
 }
 
-export function validateDanceStyles(
-  styles: string[],
-  against: string[] = [...DANCE_STYLES]
-): DanceStyle[] {
-  return styles.filter((s) => against.includes(s));
+/**
+ * Validates an array of strings to ensure all are valid dance styles
+ */
+export function validateDanceStyles(styles: string[]): DanceStyle[] {
+  return styles.filter(isValidDanceStyle);
 }

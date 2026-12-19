@@ -2,6 +2,7 @@
 
 import React from "react";
 import { getEvent } from "@/db/queries/event";
+import { formatCityDisplayLabel } from "@/lib/utils/city-display";
 import { notFound } from "next/navigation";
 import { StyleBadge } from "@/components/ui/style-badge";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -26,6 +27,10 @@ import { Globe, Instagram, Youtube, Facebook } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
+import { prisma } from "@/lib/primsa";
+import { ContributableFact } from "@/components/events/ContributableFact";
+import { hasCityGap } from "@/lib/utils/event-gaps";
+import { formatEventDate } from "@/lib/utils/date-display";
 
 type PageProps = {
   params: Promise<{ event: string }>;
@@ -82,7 +87,7 @@ export async function generateMetadata({
   } else {
     // Fallback description
     descriptionParts.push(
-      `${eventDetails.eventType} in ${eventDetails.city.name}`
+      `${eventDetails.eventType} in ${formatCityDisplayLabel(eventDetails.city)}`
     );
   }
 
@@ -123,7 +128,7 @@ export async function generateMetadata({
   const description = descriptionParts.join(" • ");
 
   // Build title
-  const title = `${eventDetails.title} - ${eventDetails.city.name}${
+  const title = `${eventDetails.title} - ${formatCityDisplayLabel(eventDetails.city)}${
     eventDetails.eventType ? ` • ${eventDetails.eventType}` : ""
   }`;
 
@@ -350,6 +355,27 @@ export default async function EventPage({ params }: PageProps) {
     strict: false,
   });
 
+  // `datePrecision` lives on the read model, not on the graph node the rest of
+  // this page reads. One indexed lookup rather than plumbing it through the
+  // large Cypher query — and it carries the rolled-up counts too.
+  const eventCard = await prisma.eventCard.findUnique({
+    where: { eventId: event.id },
+    select: {
+      datePrecision: true,
+      cityId: true,
+      videoCount: true,
+      sectionCount: true,
+      thumbnailVideoSrc: true,
+    },
+  });
+  const datePrecision = (eventCard?.datePrecision ??
+    "day") as "day" | "month" | "year";
+
+  // Any signed-in member may correct a fact — corrections are not gated on
+  // page ownership, which almost no one has on an auto-published event. The
+  // server action is the real gate; this only decides what the page offers.
+  const canContribute = Boolean(currentUserId);
+
   // Group roles by title (exclude TEAM_MEMBER - team members are shown separately)
   const rolesByTitle = new Map<string, Array<(typeof event.roles)[0]>>();
   event.roles.forEach((role) => {
@@ -473,7 +499,7 @@ export default async function EventPage({ params }: PageProps) {
     <>
       <div className="flex flex-col">
         <h1 className="py-7 border-b-2 border-primary-light bg-charcoal">
-          <div className="max-w-3xl mx-auto">{event.eventDetails.title}</div>
+          <div className="event-title max-w-3xl mx-auto">{event.eventDetails.title}</div>
         </h1>
         <div className="mt-0 sm:mt-4">
           {event.eventDetails.status === "hidden" && (
@@ -501,6 +527,7 @@ export default async function EventPage({ params }: PageProps) {
                     height={400}
                     className="w-full h-full object-cover"
                     eventTitle={event.eventDetails.title}
+                    fallbackVideoSrc={eventCard?.thumbnailVideoSrc}
                   />
                 </div>
               </div>
@@ -508,13 +535,25 @@ export default async function EventPage({ params }: PageProps) {
               <div className="w-full sm:flex-2 lg:max-w-[800px]">
                 <section className="border-2 border-primary-light py-4 px-4 bg-primary-dark rounded-sm w-full flex flex-col">
                   <div className="flex flex-col items-center">
-                    {/* City | Event type */}
-                    <div className="flex flex-row gap-5 items-center justify-center mb-4">
-                      {event.eventDetails.city.name && (
+                    {/* City | Event type. A missing city becomes an
+                        invitation rather than a blank — 249 events have none,
+                        and someone who watched the footage may recognise it. */}
+                    <div className="flex flex-row gap-5 items-center justify-center mb-2 flex-wrap">
+                      <ContributableFact
+                        eventId={event.id}
+                        kind="city"
+                        isGap={hasCityGap(
+                          eventCard?.cityId,
+                          event.eventDetails.city.name
+                        )}
+                        canContribute={canContribute}
+                        gapLabel="Add city"
+                        gapSize="md"
+                      >
                         <h2 className="!font-extrabold">
-                          {event.eventDetails.city.name}
+                          {formatCityDisplayLabel(event.eventDetails.city)}
                         </h2>
-                      )}
+                      </ContributableFact>
 
                       {event.eventDetails.eventType && (
                         <h3>{event.eventDetails.eventType}</h3>
@@ -522,13 +561,23 @@ export default async function EventPage({ params }: PageProps) {
                     </div>
 
                     {/* Style badges */}
-                    {eventStyles.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mb-6 sm:mb-10 justify-center">
-                        {eventStyles.map((style) => (
-                          <StyleBadge key={style} style={style} />
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap gap-2 mb-6 sm:mb-10 justify-center">
+                      <ContributableFact
+                        eventId={event.id}
+                        kind="styles"
+                        isGap={eventStyles.length === 0}
+                        canContribute={canContribute}
+                        gapLabel="Add styles"
+                        gapSize="md"
+                        currentStyles={eventStyles}
+                      >
+                        <span className="flex flex-wrap gap-2 justify-center">
+                          {eventStyles.map((style) => (
+                            <StyleBadge key={style} style={style} />
+                          ))}
+                        </span>
+                      </ContributableFact>
+                    </div>
 
                     {/* Dates, Location, Cost, Prize - dynamic layout */}
                     {(() => {
@@ -567,7 +616,12 @@ export default async function EventPage({ params }: PageProps) {
                                           key={`past-${d.date}-${idx}`}
                                           className="flex flex-col leading-tight"
                                         >
-                                          <span>{d.date}</span>
+                                          <span>
+                                            {formatEventDate(
+                                              d.date,
+                                              datePrecision,
+                                            )}
+                                          </span>
                                           {!isAllDay && (
                                             <span className="!text-[15px] italic">
                                               {timeStr}
@@ -596,7 +650,12 @@ export default async function EventPage({ params }: PageProps) {
                                           key={`upcoming-${d.date}-${idx}`}
                                           className="flex flex-col"
                                         >
-                                          <span>{d.date}</span>
+                                          <span>
+                                            {formatEventDate(
+                                              d.date,
+                                              datePrecision,
+                                            )}
+                                          </span>
                                           {!isAllDay && (
                                             <span className="!text-[15px] italic">
                                               {timeStr}
@@ -610,6 +669,19 @@ export default async function EventPage({ params }: PageProps) {
                               )}
                               {showMoreDatesButton && (
                                 <EventDatesDialog eventId={event.id} />
+                              )}
+                              {/* Sits directly beneath the date it refers to:
+                                  the ask only makes sense next to the
+                                  imprecise value that prompted it. */}
+                              {datePrecision !== "day" && (
+                                <ContributableFact
+                                  eventId={event.id}
+                                  kind="date"
+                                  isGap
+                                  canContribute={canContribute}
+                                  gapLabel="Add exact date"
+                                  datePrecision={datePrecision}
+                                />
                               )}
                             </div>
                           ),

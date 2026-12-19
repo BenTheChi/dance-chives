@@ -3,6 +3,7 @@ import { StyleBadge } from "@/components/ui/style-badge";
 import { formatTimeToAMPM } from "@/lib/utils/calendar-utils";
 import { Section, Video, Bracket } from "@/types/event";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
+import { sectionDisplayTitle } from "@/lib/utils/section-title";
 
 interface SectionCardProps {
   section:
@@ -58,7 +59,10 @@ export function SectionCard({
   city,
 }: SectionCardProps) {
   const sectionId = section.id;
-  const sectionTitle = section.title;
+  // Derived from the videos rather than read off the stored string: the title
+  // is composed once at publish time and never recomputed, so any later style
+  // correction leaves it asserting the old ones.
+  const sectionTitle = sectionDisplayTitle(section);
   const sectionType = section.sectionType || "Other";
   const sectionWithDate = hasSectionDateTime(section) ? section : undefined;
   const formattedStart = sectionWithDate?.startTime
@@ -157,7 +161,7 @@ export function SectionCard({
           {/* Event title - shown only when showEventTitle is true - more prominent */}
           {showEventTitle && eventTitle && (
             <>
-              <h2 className="text-center my-2">{eventTitle}</h2>
+              <h2 className="event-title text-center my-2">{eventTitle}</h2>
               {dateTimeText && (
                 <p className="text-center text-[11px] uppercase tracking-[0.18em] text-muted-foreground/80">
                   {dateTimeText}

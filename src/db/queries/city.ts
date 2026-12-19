@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/primsa";
 import { City } from "@/types/city";
 import { generateCitySlug } from "@/lib/utils/city-slug";
+import { isSentinelCityId } from "@/lib/utils/city-display";
 import { getPlaceDetails, getTimezone } from "@/lib/google-places";
 import { cityAutofixLowRisk } from "@/lib/config";
 
@@ -24,6 +25,52 @@ interface CityCanonicalCandidateRow extends CityRow {
 
 const PLACE_ID_REGEX = /^[A-Za-z0-9_-]{10,}$/;
 const SLUG_SUFFIX_REGEX = /-[a-z0-9_]{6}$/;
+
+/**
+ * Sentinel city for online-only events. Seeded by migration; deliberately
+ * not a Google place_id so it can never be confused with a real place.
+ */
+export const ONLINE_CITY_ID = "online";
+
+export const isOnlineCityId = (cityId?: string | null): boolean =>
+  (cityId || "").trim().toLowerCase() === ONLINE_CITY_ID;
+
+/**
+ * Historical note: `unknown-{cc}` sentinel CITIES are retired. Country-only
+ * events now carry a real (:Country) node and a direct
+ * (:Event)-[:IN]->(:Country) edge instead of a fake city at lat/lng 0. The
+ * minting helpers and resolveAndUpsertUnknownCountryCity are gone; the id
+ * shape survives only in `isSentinelCityId`, which still recognises it so any
+ * such row left in an old database stays hidden from browse surfaces.
+ */
+
+/**
+ * Sentinel city for events with no known location at all -- neither city nor
+ * country. Seeded by migration (there is exactly one row, so it exists before
+ * anything can reference it); like `online`, deliberately not a Google
+ * place_id.
+ *
+ * This is now the ONLY unknown sentinel that is ever written: an event that
+ * knows its country gets a (:Country) edge instead. Any code asking "is this a
+ * placeholder city?" must use `isSentinelCityId` below rather than checking a
+ * prefix by hand.
+ */
+export const UNKNOWN_CITY_ID = "unknown";
+
+/**
+ * True for every non-place sentinel: `online`, `unknown`, and the retired
+ * `unknown-{cc}` rows, which are still recognised so any left in an old
+ * database stay hidden.
+ *
+ * Use this for "is this a real place?" questions -- browse surfaces, city
+ * pickers, matcher keys. Checking `isOnlineCityId` alone, or the unknown-
+ * prefix ad hoc, is what lets a new sentinel leak into a surface that forgot
+ * to be updated.
+ *
+ * Defined in lib/utils/city-display (client-safe, no Prisma) and re-exported
+ * here so server code has one import site and there is one definition.
+ */
+export { isSentinelCityId };
 
 const normalizeCity = (row: CityRow): City => ({
   id: row.id,
@@ -106,6 +153,10 @@ export const isLikelyGooglePlaceId = (placeId?: string | null): boolean => {
 export const isResolvedCity = (city?: City | null): city is City => {
   if (!city) {
     return false;
+  }
+
+  if (isSentinelCityId(city.id)) {
+    return Boolean(city.name && city.timezone);
   }
 
   return Boolean(
@@ -374,6 +425,16 @@ export async function resolveGooglePlaceCity(placeId: string): Promise<City> {
 }
 
 export async function resolveAndUpsertCityForWrite(city: City): Promise<City> {
+  if (isOnlineCityId(city.id)) {
+    const online = await getCityFromPostgres(ONLINE_CITY_ID);
+    if (!online) {
+      throw new Error(
+        "Online sentinel city is missing from the cities table (seed migration not applied)"
+      );
+    }
+    return online;
+  }
+
   if (!isLikelyGooglePlaceId(city.id)) {
     throw new Error("City must use a Google place_id");
   }
@@ -436,6 +497,29 @@ export async function resolveAndUpsertCityForWrite(city: City): Promise<City> {
   });
 
   return inserted;
+}
+
+/**
+ * Resolve the country-less "Unknown" sentinel city. This is the last-resort
+ * publish fallback: an event that resolves to neither a city nor a country
+ * publishes here, staying attached to a real City node with an audit trail
+ * back to its source channel.
+ *
+ * Unlike `resolveAndUpsertUnknownCountryCity`, this does not mint anything --
+ * the single row is seeded by migration, so this is a read with a clear error
+ * if the migration has not run. No Places/country lookup is involved because
+ * there is nothing to look up.
+ */
+export async function resolveUnknownCity(): Promise<City> {
+  const city = await getCityFromPostgres(UNKNOWN_CITY_ID);
+  if (!city || !isResolvedCity(city)) {
+    throw new Error(
+      `Sentinel city "${UNKNOWN_CITY_ID}" is missing or unresolved. ` +
+        `Run migrations (20260817120000_add_unknown_sentinel_city) before publishing location-less events.`
+    );
+  }
+
+  return city;
 }
 
 export async function requireCityFromPostgres(placeId: string): Promise<City> {

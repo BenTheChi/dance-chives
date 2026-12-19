@@ -28,9 +28,15 @@ npm run docker:reset      # Full local DB reset
 
 # Full reset (staging)
 npm run db:reset          # Clear Neo4j + reset PostgreSQL + reseed
+
+# Tests
+npm test                  # Jest (next/jest transform, node environment)
 ```
 
-No test runner is configured (no `npm run test` script). Jest is installed but not wired up.
+Tests live beside the code they cover (`src/**/*.test.ts`) and are scoped to
+`src/`. Only pure-logic modules are tested today; a DOM suite would need
+`jest-environment-jsdom` added and `testEnvironment` switched in
+`jest.config.mjs`.
 
 ## Architecture Overview
 
@@ -64,7 +70,7 @@ When ingesting a YouTube playlist, three sequential LLM calls process the videos
 
 Both models are configured for JSON-only responses. Each step validates and auto-fixes missing videos and duplicates. See `src/lib/llm.ts` (orchestrator) and `src/lib/llm-utils.ts` (prompts and types).
 
-Battle sections with bracket rounds (Top 16, Semi Final, etc.) use `hasBrackets: true` with videos nested inside `brackets[]`. 7-to-Smoke format battles use `hasBrackets: false` with videos in `videos[]` directly.
+Battle sections must have `hasBrackets: true` with videos nested inside `brackets[]`, never in `videos[]` directly.
 
 ### Authentication
 
@@ -81,7 +87,7 @@ Auth levels:
 
 | Concern | Location |
 |---|---|
-| Dance styles (DB-driven)           | `dance_styles` Postgres table; `src/lib/utils/dance-styles.server.ts` |
+| Dance styles whitelist (generated from `dance_styles` table) | `src/lib/utils/dance-styles.ts` |
 | LLM pipeline | `src/lib/llm.ts`, `src/lib/llm-utils.ts` |
 | Neo4j driver init | `src/db/driver.ts` |
 | Neo4j event queries + label translation | `src/db/queries/event.ts` |
@@ -116,4 +122,4 @@ APP_ENV                       # staging | production | development
 
 ### Dance Styles
 
-Styles are DB-driven — source of truth is the `dance_styles` Postgres table (22 styles, case-sensitive). Server-side code uses `getDanceStyles()` from `src/lib/utils/dance-styles.server.ts` (cached 24h via `unstable_cache`). Client components receive the list via props defaulting to the fallback constant in `dance-styles.ts`. To add a style: run the sync script in dance-chives-manager — no code changes or deploys needed.
+The `dance_styles` Postgres table is THE style registry (shared with the auto-manager). The code whitelist + alias map are **generated** from it: `src/lib/utils/dance-styles.generated.ts` — never hand-edit. To add/change a style: auto-manager Filament (Rules > Dance Styles, which also syncs the Neo4j `Style` node), then `npm run styles:generate` here and commit. `npm run styles:check` (runs as prebuild) fails loudly on drift. Always validate via `src/lib/utils/dance-styles.ts` / `style-utils.ts`; never hardcode style lists.

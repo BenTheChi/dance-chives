@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { City } from "@/types/city";
+import { isSentinelCityId } from "@/lib/utils/city-display";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -24,7 +25,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { StyleBadge } from "@/components/ui/style-badge";
-import { Check, ChevronsUpDown, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import {
   formatStyleNameForDisplay,
   normalizeStyleNames,
@@ -32,10 +33,15 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { EventType } from "@/types/event";
+import { getCountryName } from "@/lib/utils/countries";
 
 interface EventFiltersProps {
   cities: City[];
   styles: string[];
+  /** ISO codes present in the currently displayed events, sorted by name. */
+  availableCountryCodes: string[];
+  selectedCountryCode: string | null;
+  onCountryChange: (countryCode: string | null) => void;
   selectedCityId: string | null;
   onCityChange: (cityId: string | null) => void;
   selectedStyles: string[];
@@ -52,13 +58,14 @@ interface EventFiltersProps {
   onHasVideosChange: (checked: boolean) => void;
   hasPoster: boolean;
   onHasPosterChange: (checked: boolean) => void;
-  onSave?: () => void; // Callback when save button is clicked
-  onClear?: () => void; // Callback when clear button is clicked
 }
 
 export function EventFilters({
   cities,
   styles,
+  availableCountryCodes,
+  selectedCountryCode,
+  onCountryChange,
   selectedCityId,
   onCityChange,
   selectedStyles,
@@ -75,35 +82,18 @@ export function EventFilters({
   onHasVideosChange,
   hasPoster,
   onHasPosterChange,
-  onSave,
-  onClear,
 }: EventFiltersProps) {
   const [styleSearch, setStyleSearch] = useState("");
   const [stylePopoverOpen, setStylePopoverOpen] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
 
-  useEffect(() => {
-    if (!stylePopoverOpen) {
+  // Clearing the search on close is an event, not state to synchronize, so it
+  // belongs in the open-change handler rather than an effect.
+  const handleStylePopoverOpenChange = (open: boolean) => {
+    setStylePopoverOpen(open);
+    if (!open) {
       setStyleSearch("");
     }
-  }, [stylePopoverOpen]);
-
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-
-    const mobile = window.innerWidth < 768;
-    setIsMobile(mobile);
-    if (mobile) {
-      setIsExpanded(true);
-    }
-
-    window.addEventListener("resize", checkMobile);
-
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
+  };
 
   const canonicalSelectedStyles = useMemo(
     () => normalizeStyleNames(selectedStyles, { strict: false }),
@@ -139,26 +129,11 @@ export function EventFilters({
 
   return (
     <div
-      className={`flex flex-col w-full bg-secondary sm:rounded-sm border-t-0 border-b-4 border-l-4 border-r-4 sm:border-t-4 border-secondary-light max-w-[550px] mx-auto ${
-        isMobile ? "sticky top-0 z-50" : ""
-      }`}
+      id="event-filters-panel"
+      className="w-full bg-secondary sm:rounded-sm border-4 border-t-0 sm:border-t-4 border-secondary-light"
     >
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center justify-between p-2 w-full text-left"
-      >
-        <span className="!font-bold !text-xl text-white text-center w-full">
-          Filters
-        </span>
-        {isExpanded ? (
-          <ChevronUp className="h-5 w-5 text-white" />
-        ) : (
-          <ChevronDown className="h-5 w-5 text-white" />
-        )}
-      </button>
-      {isExpanded && (
-        <div className="px-4 pb-4">
-          <div className="grid gap-4 grid-cols-2">
+      <div className="p-4">
+        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
             <div className="flex flex-col gap-2">
               <label className="text-sm font-bold text-white">Type</label>
               <Select
@@ -183,6 +158,27 @@ export function EventFilters({
               </Select>
             </div>
             <div className="flex flex-col gap-2">
+              <label className="text-sm font-bold text-white">Country</label>
+              <Select
+                value={selectedCountryCode ?? "all"}
+                onValueChange={(value) =>
+                  onCountryChange(value === "all" ? null : value)
+                }
+              >
+                <SelectTrigger className="w-full min-w-0">
+                  <SelectValue placeholder="All countries" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All countries</SelectItem>
+                  {availableCountryCodes.map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {getCountryName(code)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-2">
               <label className="text-sm font-bold text-white">City</label>
               <Select
                 value={selectedCityId ?? "all"}
@@ -196,7 +192,15 @@ export function EventFilters({
                 <SelectContent>
                   <SelectItem value="all">All cities</SelectItem>
                   {cities
-                    .filter((city) => (city.id || "").trim() !== "")
+                    .filter(
+                      (city) =>
+                        (city.id || "").trim() !== "" &&
+                        // Sentinels ("Online", "Unknown", "Unknown, France")
+                        // are placeholders, not places. Filtering by one would
+                        // mean "show me events whose location we don't know",
+                        // which is not a browse intent.
+                        !isSentinelCityId(city.id)
+                    )
                     .map((city) => (
                       <SelectItem key={city.id} value={city.id}>
                         {city.name}
@@ -210,7 +214,7 @@ export function EventFilters({
               <label className="text-sm font-bold text-white">Styles</label>
               <Popover
                 open={stylePopoverOpen}
-                onOpenChange={setStylePopoverOpen}
+                onOpenChange={handleStylePopoverOpenChange}
               >
                 <PopoverTrigger asChild>
                   <Button
@@ -325,34 +329,7 @@ export function EventFilters({
               </div>
             </div>
           )}
-          {(onSave || onClear) && (
-            <div className="mt-4 col-span-2 flex gap-2">
-              {onClear && (
-                <Button
-                  onClick={() => {
-                    onClear();
-                  }}
-                  variant="outline"
-                  className="flex-1 bg-neutral-300 text-charcoal font-bold border-charcoal"
-                >
-                  Clear
-                </Button>
-              )}
-              {onSave && (
-                <Button
-                  onClick={() => {
-                    onSave();
-                    setIsExpanded(false);
-                  }}
-                  className="flex-1 bg-primary-light text-primary font-bold"
-                >
-                  Save
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

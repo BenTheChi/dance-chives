@@ -2,6 +2,7 @@ import SectionBracketTabSelector from "@/components/SectionBracketTabSelector";
 import { getEvent } from "@/db/queries/event";
 import { notFound } from "next/navigation";
 import { PosterImage } from "@/components/PosterImage";
+import { resolveEventThumbnail } from "@/lib/utils/event-thumbnail";
 import { auth } from "@/auth";
 import { isEventCreator, isTeamMember } from "@/db/queries/team-member";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
@@ -18,6 +19,7 @@ import { canUpdateEvent } from "@/lib/utils/auth-utils";
 import { extractYouTubeVideoId } from "@/lib/utils";
 import { Section, Video } from "@/types/event";
 import type { Metadata } from "next";
+import { sectionDisplayTitle } from "@/lib/utils/section-title";
 
 type PageProps = {
   params: Promise<{ event: string; section: string }>;
@@ -142,11 +144,15 @@ export async function generateMetadata({
     }
   }
 
-  // Default section metadata
-  const title = `${section.title} - ${event.eventDetails.title}`;
+  // Default section metadata. Derived, not the stored string: the title is
+  // composed once at publish and never recomputed, so a later style correction
+  // leaves it (and therefore the tab title and share preview) asserting styles
+  // the section no longer carries.
+  const displayTitle = sectionDisplayTitle(section);
+  const title = `${displayTitle} - ${event.eventDetails.title}`;
   const description =
     section.description ||
-    `View videos from ${section.title} at ${event.eventDetails.title}`;
+    `View videos from ${displayTitle} at ${event.eventDetails.title}`;
 
   const sectionPosterUrl = section.poster?.url
     ? section.poster.url.startsWith("http")
@@ -275,7 +281,7 @@ export default async function SectionPage({ params, searchParams }: PageProps) {
         <h1 className="py-7 border-b-2 border-primary-light bg-charcoal ">
           <Link
             href={`/events/${event.id}`}
-            className="hover:text-primary-light hover:underline hover:decoration-primary-light transition-colors text-center"
+            className="event-title hover:text-primary-light hover:underline hover:decoration-primary-light transition-colors text-center"
           >
             {event.eventDetails.title}
           </Link>
@@ -295,6 +301,13 @@ export default async function SectionPage({ params, searchParams }: PageProps) {
                     height={400}
                     className="w-full h-full object-cover"
                     type="section"
+                    eventTitle={sectionDisplayTitle(section)}
+                    // The same ladder the event uses, run over THIS section
+                    // only, so a section shows its own footage rather than the
+                    // event's cover.
+                    fallbackVideoSrc={
+                      resolveEventThumbnail({ sections: [section] })?.videoSrc
+                    }
                   />
                 </div>
               </div>

@@ -1,9 +1,32 @@
 import Image from "next/image";
 import Link from "next/link";
+import { getUpcomingEventCards } from "@/db/queries/event-cards";
+import {
+  getArchiveStats,
+  getBrowseFacets,
+  getRecentEventCards,
+} from "@/db/queries/archive-stats";
 import { ReportButton } from "@/components/report/ReportButton";
-import { UnderConstruction } from "@/components/UnderConstruction";
+import { EventCard } from "@/components/EventCard";
+import { ChannelSubmissionForm } from "@/components/forms/channel-submission-form";
+import { getArchivedChannels } from "@/db/queries/archived-channels";
+import { ArchiveScaleStrip } from "@/components/home/ArchiveScaleStrip";
+import { BrowseArchive } from "@/components/home/BrowseArchive";
+import { HelpCompleteArchive } from "@/components/home/HelpCompleteArchive";
+
+// Enable ISR - revalidate every 60 seconds
+export const revalidate = 60;
 
 export default async function Home() {
+  const [recentEvents, upcomingEvents, stats, facets, archivedChannels] =
+    await Promise.all([
+      getRecentEventCards(6),
+      getUpcomingEventCards(4),
+      getArchiveStats(),
+      getBrowseFacets(8),
+      getArchivedChannels(),
+    ]);
+
   return (
     <div className="flex flex-col">
       <main className="flex-1 flex flex-col bg-charcoal/15 mb-10">
@@ -38,170 +61,63 @@ export default async function Home() {
             </div>
           </section>
 
-          <div className="flex flex-col items-center gap-20">
-            {/* Major overhaul notice */}
-            <section className="max-w-6xl mx-auto w-full px-4">
-              <UnderConstruction
-                variant="banner"
-                title="Site Under Construction"
-                message={
-                  <>
-                    Dance Chives is being rebuilt from the ground up. Over the
-                    coming weeks we&apos;re overhauling how we collect and
-                    organize data so the archive can grow at scale which means{" "}
-                    <strong>
-                      the site is currently unreliable and parts of it
-                      won&apos;t work.
-                    </strong>{" "}
-                    Events, videos, and profiles you see right now may be
-                    incomplete or disappear as we rebuild. Nothing here is
-                    final.
-                    <br />
-                    <br />
-                    We&apos;re doing this to make Dance Chives more
-                    comprehensive and automatic: a complete and ongoing record
-                    of street dance events around the world. Thank you for your
-                    patience and support.{"  "}
-                    <a
-                      href="https://discord.gg/HfYg868Ay4"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline font-semibold"
-                    >
-                      join the Discord
-                    </a>{" "}
-                    to follow progress and help shape what comes next.
-                  </>
-                }
-              />
-            </section>
-            {/* CTA - Changes based on login status */}
-            {/* <HomePageCTA variant="primary" /> */}
-            {/* <section className="max-w-6xl mx-auto bg-primary rounded-sm py-8 px-2 sm:px-4 border-4 border-primary-light w-full">
-              <h2 className="sm:!text-3xl !font-extrabold text-center mb-8">
-                Tired of bouncing between Youtube, Facebook, and Instagram?
+          <div className="flex flex-col items-center gap-16">
+            {/* 1. Scale strip — the numbers are the product. Sits BELOW the
+                   logo/Open Beta hero, never in place of it. */}
+            <ArchiveScaleStrip stats={stats} />
+
+            {/* 2. Browse the archive — the real navigation, promoted out of
+                   the burial it was in. */}
+            <BrowseArchive styles={facets.styles} cities={facets.cities} />
+
+            {/* 3. Help complete the archive — live gap counts. */}
+            <HelpCompleteArchive stats={stats} />
+
+            {/* Upcoming Events */}
+            {upcomingEvents.length > 0 && (
+              <section className="max-w-6xl mx-auto w-full bg-secondary-dark rounded-sm py-8 px-4 border-4 border-secondary-light">
+                <h2 className="!text-4xl sm:!text-5xl text-center mb-12 !font-rubik-mono-one text-outline">
+                  Upcoming Events
+                </h2>
+                <div className="flex flex-wrap justify-center gap-6">
+                  {upcomingEvents.map((event) => (
+                    <EventCard key={event.id} {...event} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 4. Recent events — ordered by when the event HAPPENED, not by
+                   when the pipeline reached it. Ingest order surfaced a 2013
+                   jam above one from last month purely because it was
+                   processed more recently. */}
+            <section className="max-w-6xl mx-auto w-full bg-secondary-dark rounded-sm py-8 px-4 border-4 border-secondary-light">
+              <h2 className="mb-12 !font-rubik-mono-one !text-4xl sm:!text-5xl text-outline text-center">
+                Recent Events
               </h2>
-              <div className="grid md:grid-cols-2 gap-8">
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/videos.png"
-                    alt="Video Gallery Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-primary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    Watch all videos for an event in a row
+              {recentEvents.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 justify-items-center">
+                  {recentEvents.map((event) => (
+                    <EventCard
+                      key={event.id}
+                      {...event}
+                      href={`/watch/${event.id}`}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-12">
+                  <p className="text-muted-foreground">
+                    No events with videos available yet.
                   </p>
                 </div>
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/event-details.png"
-                    alt="Event Details Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-primary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    Learn more about the event itself
-                  </p>
-                </div>
-              </div>
-              <MaintenanceLink href="/events">
-                <Button
-                  size="xl"
-                  className="font-rubik-mono-one text-base sm:text-xl md:!text-2xl text-charcoal mx-auto block mt-6 !bg-accent-blue px-4 sm:px-6 md:px-10"
-                >
-                  Discover Events
-                </Button>
-              </MaintenanceLink>
+              )}
             </section>
 
-            <section className="max-w-6xl mx-auto bg-secondary-dark rounded-sm py-8 px-2 sm:px-4 border-4 border-secondary-light w-full">
-              <h2 className="sm:!text-3xl !font-extrabold text-center mb-8">
-                Never miss an event again with the community calendar
-              </h2>
-              <div className="grid md:grid-cols-2 gap-8 mb-12">
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/calendar-event.png"
-                    alt="Calendar Event Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-secondary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    See all events for any city. Perfect for traveling!
-                  </p>
-                </div>
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/saved-event.png"
-                    alt="Saved Event Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-secondary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    Save events so they show up on your personal calendar
-                  </p>
-                </div>
-              </div>
-              <div className="flex justify-center">
-                <MaintenanceLink href="/calendar">
-                  <Button
-                    size="xl"
-                    className="font-rubik-mono-one text-base sm:text-xl md:!text-2xl text-charcoal !bg-accent-blue px-4 sm:px-6 md:px-10"
-                  >
-                    View Calendar
-                  </Button>
-                </MaintenanceLink>
-              </div>
+            {/* 5. Submit a YouTube channel — one field. */}
+            <section className="max-w-6xl mx-auto w-full">
+              <ChannelSubmissionForm archivedChannels={archivedChannels} />
             </section>
-
-            <section className="max-w-6xl mx-auto bg-primary rounded-sm py-8 px-2 sm:px-4 border-4 border-primary-light w-full">
-              <h2 className="sm:!text-3xl !font-extrabold text-center mb-8">
-                A structured public record of event and battle roles
-              </h2>
-              <div className="grid md:grid-cols-2 gap-8 mb-12">
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/profile-tag.png"
-                    alt="Profile Tag Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-primary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    Tag yourself as a dancer, organizer, dj, and more to build
-                    your dance community profile
-                  </p>
-                </div>
-                <div className="flex flex-col items-center gap-4">
-                  <Image
-                    src="/screenshots/profile.png"
-                    alt="Profile Screenshot"
-                    width={500}
-                    height={500}
-                    className="border-4 border-primary-light rounded-sm"
-                  />
-                  <p className="text-center !text-xl">
-                    Browse profiles from dancers in your community and around
-                    the world
-                  </p>
-                </div>
-              </div>
-              <div className="flex justify-center">
-                <MaintenanceLink href="/profiles">
-                  <Button
-                    size="xl"
-                    className="font-rubik-mono-one text-base sm:text-xl md:!text-2xl text-charcoal !bg-accent-blue px-4 sm:px-6 md:px-10"
-                  >
-                    Explore Community
-                  </Button>
-                </MaintenanceLink>
-              </div>
-            </section> */}
 
             {/* Contribute Section */}
             <section
@@ -303,9 +219,8 @@ export default async function Home() {
                 platform is still under development with bug fixes and new
                 features being added regularly.
                 <br /> <br /> Please use the report button (
-                <ReportButton /> in the navbar, &apos;Report&apos; in the
-                footer) to report any issues or provide feedback for the
-                platform. <br />
+                <ReportButton /> in the navbar, 'Report' in the footer) to
+                report any issues or provide feedback for the platform. <br />
                 <br /> We welcome all feedback and will use it to improve the
                 platform. Thank you for your support!
               </p>

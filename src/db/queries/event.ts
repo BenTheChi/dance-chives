@@ -19,6 +19,7 @@ import {
 } from "../../types/video";
 import { UserSearchItem } from "../../types/user";
 import { City } from "../../types/city";
+import { isValidCountryCode, normalizeCountryCode } from "@/lib/utils/countries";
 import {
   getNeo4jRoleFormats,
   isValidRole,
@@ -33,6 +34,10 @@ import { format } from "date-fns";
 import { getUserByUsername } from "./user";
 import { getOrCreateSuperAdminUser } from "@/lib/utils/admin-user";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
+import {
+  formatCityDisplayLabel,
+  isSentinelCityId,
+} from "@/lib/utils/city-display";
 import { enrichUsersWithCardData } from "./user-cards";
 import { Image } from "../../types/image";
 import { type Record as Neo4jRecord, int } from "neo4j-driver";
@@ -122,13 +127,20 @@ export function getSectionTypeFromLabel(label: string): string | null {
 
 // Video type label translation
 export function getVideoTypeLabel(
-  videoType: "battle" | "freestyle" | "choreography" | "class" | "other"
+  videoType:
+    | "battle"
+    | "freestyle"
+    | "choreography"
+    | "class"
+    | "trailer"
+    | "other"
 ): string {
   const labelMap: Record<string, string> = {
     battle: "BattleVideo",
     freestyle: "FreestyleVideo",
     choreography: "ChoreographyVideo",
     class: "ClassVideo",
+    trailer: "TrailerVideo",
     other: "OtherVideo",
   };
   return labelMap[videoType] || "FreestyleVideo";
@@ -136,15 +148,16 @@ export function getVideoTypeLabel(
 
 export function getVideoTypeFromLabel(
   label: string
-): "battle" | "freestyle" | "choreography" | "class" | "other" {
+): "battle" | "freestyle" | "choreography" | "class" | "trailer" | "other" {
   const reverseMap: Record<
     string,
-    "battle" | "freestyle" | "choreography" | "class" | "other"
+    "battle" | "freestyle" | "choreography" | "class" | "trailer" | "other"
   > = {
     BattleVideo: "battle",
     FreestyleVideo: "freestyle",
     ChoreographyVideo: "choreography",
     ClassVideo: "class",
+    TrailerVideo: "trailer",
     OtherVideo: "other",
   };
   return reverseMap[label] || "freestyle";
@@ -186,6 +199,7 @@ export function getAllVideoTypeLabels(): string[] {
     "FreestyleVideo",
     "ChoreographyVideo",
     "ClassVideo",
+    "TrailerVideo",
     "OtherVideo",
   ];
 }
@@ -485,11 +499,13 @@ export const getEvent = async (
         id: v.id,
         title: v.title,
         src: v.src,
+        srcType: v.srcType,
         type: CASE 
           WHEN 'BattleVideo' IN labels(v) THEN 'battle'
           WHEN 'FreestyleVideo' IN labels(v) THEN 'freestyle'
           WHEN 'ChoreographyVideo' IN labels(v) THEN 'choreography'
           WHEN 'ClassVideo' IN labels(v) THEN 'class'
+          WHEN 'TrailerVideo' IN labels(v) THEN 'trailer'
           WHEN 'OtherVideo' IN labels(v) THEN 'other'
           ELSE 'battle'
         END,
@@ -515,11 +531,13 @@ export const getEvent = async (
       id: v.id,
       title: v.title,
       src: v.src,
+      srcType: v.srcType,
       type: CASE 
         WHEN 'BattleVideo' IN labels(v) THEN 'battle'
         WHEN 'FreestyleVideo' IN labels(v) THEN 'freestyle'
         WHEN 'ChoreographyVideo' IN labels(v) THEN 'choreography'
         WHEN 'ClassVideo' IN labels(v) THEN 'class'
+        WHEN 'TrailerVideo' IN labels(v) THEN 'trailer'
         WHEN 'OtherVideo' IN labels(v) THEN 'other'
         ELSE 'battle'
       END
@@ -575,6 +593,7 @@ export const getEvent = async (
            WHEN 'FreestyleVideo' IN labels(v) THEN 'freestyle'
            WHEN 'ChoreographyVideo' IN labels(v) THEN 'choreography'
            WHEN 'ClassVideo' IN labels(v) THEN 'class'
+           WHEN 'TrailerVideo' IN labels(v) THEN 'trailer'
            WHEN 'OtherVideo' IN labels(v) THEN 'other'
            ELSE 'battle'
          END as videoType
@@ -636,6 +655,7 @@ export const getEvent = async (
            WHEN 'FreestyleVideo' IN labels(v) THEN 'freestyle'
            WHEN 'ChoreographyVideo' IN labels(v) THEN 'choreography'
            WHEN 'ClassVideo' IN labels(v) THEN 'class'
+           WHEN 'TrailerVideo' IN labels(v) THEN 'trailer'
            WHEN 'OtherVideo' IN labels(v) THEN 'other'
            ELSE 'battle'
          END as videoType
@@ -952,6 +972,7 @@ export const getEvent = async (
   // Build eventDetails object with all possible properties
   const eventDetails: EventDetails = {
     title: eventData.title,
+    series: eventData.series || undefined,
     description: eventData.description,
     location: eventData.location,
     cost: eventData.cost,
@@ -1749,8 +1770,9 @@ export const insertEvent = async (
     const result = await session.run(
       `
       MERGE (e:Event {id: $eventId})
-      ON CREATE SET 
+      ON CREATE SET
         e.title = $title,
+        e.series = $series,
         e.description = $description,
         e.location = $location,
         e.cost = $cost,
@@ -1767,6 +1789,7 @@ export const insertEvent = async (
         e.updatedAt = $updatedAt
       ON MATCH SET
         e.title = $title,
+        e.series = $series,
         e.description = $description,
         e.location = $location,
         e.cost = $cost,
@@ -1791,6 +1814,7 @@ export const insertEvent = async (
         eventId: event.id,
         creatorId: eventDetails.creatorId,
         title: eventDetails.title,
+        series: eventDetails.series || null,
         description: eventDetails.description,
         location: eventDetails.location,
         cost: eventDetails.cost || null,
@@ -1845,6 +1869,7 @@ export const insertEvent = async (
         c.longitude = $city.longitude,
         c.slug = $citySlug
       MERGE (e)-[:IN]->(c)
+      ${COUNTRY_EDGE_CYPHER}
 
       WITH e
       OPTIONAL MATCH (oldPoster:Image)-[r:POSTER_OF]->(e)
@@ -1937,6 +1962,7 @@ export const insertEvent = async (
         originalPoster: eventDetails.originalPoster,
         city: canonicalCity,
         citySlug,
+        countryCode: countryCodeForCity(canonicalCity),
         roles: event.roles,
       }
     );
@@ -2101,6 +2127,7 @@ export const editEvent = async (
     await tx.run(
       `MATCH (e:Event {id: $id})
        SET e.title = $title,
+           e.series = $series,
            e.description = $description,
            e.location = $location,
            e.cost = $cost,
@@ -2117,6 +2144,7 @@ export const editEvent = async (
       {
         id,
         title: eventDetails.title,
+        series: eventDetails.series || null,
         description: eventDetails.description,
         location: eventDetails.location,
         cost: eventDetails.cost || null,
@@ -2157,9 +2185,14 @@ export const editEvent = async (
       );
     }
 
-    // Update city relationship
+    // Update city relationship, and the country edges that must track it.
+    // OPTIONAL MATCH on the old city edge: an event with no city yet (a
+    // country-only event published by the auto-manager) must still be
+    // updatable — a plain MATCH here would silently skip the whole statement.
     await tx.run(
-      `MATCH (e:Event {id: $id})-[i:IN]->(c:City)
+      `MATCH (e:Event {id: $id})
+       WITH e
+       OPTIONAL MATCH (e)-[i:IN]->(:City)
        DELETE i
        WITH e
        MERGE (c:City {id: $city.id})
@@ -2179,8 +2212,13 @@ export const editEvent = async (
          c.latitude = $city.latitude,
          c.longitude = $city.longitude,
          c.slug = $citySlug
-       MERGE (e)-[:IN]->(c)`,
-      { id, city: canonicalCity, citySlug }
+       MERGE (e)-[:IN]->(c)` + COUNTRY_EDGE_CYPHER,
+      {
+        id,
+        city: canonicalCity,
+        citySlug,
+        countryCode: countryCodeForCity(canonicalCity),
+      }
     );
 
     // Update poster
@@ -2410,6 +2448,69 @@ export const editEvent = async (
 };
 
 // Save event for user
+/**
+ * Cypher that keeps an event's country edges in step with its city.
+ *
+ * Country is modelled as a real (:Country) node, and every event carries a
+ * DIRECT (:Event)-[:IN]->(:Country) edge redundantly with
+ * (:Event)-[:IN]->(:City)-[:IN]->(:Country) — see
+ * ~/.claude/plans/country-nodes.md, option B. The redundancy is what makes
+ * "events in France" one uniform hop for events that have a city and those
+ * that only know a country, but it only holds if every writer maintains it.
+ *
+ * Both writers (createEvent and updateEvent) therefore run this in the SAME
+ * statement that sets the city, so the two cannot drift.
+ *
+ * Expects `e` and `c` in scope, and a $countryCode parameter (null when the
+ * city has no real country, e.g. the `online`/`unknown` sentinels). The old
+ * direct edge is deleted first so relocating an event to another country does
+ * not leave it filed under both.
+ */
+const COUNTRY_EDGE_CYPHER = `
+      WITH e, c
+      OPTIONAL MATCH (e)-[oldCountry:IN]->(:Country)
+      DELETE oldCountry
+      WITH e, c
+      FOREACH (_ IN CASE WHEN $countryCode IS NULL THEN [] ELSE [1] END |
+        MERGE (k:Country {code: $countryCode})
+        MERGE (c)-[:IN]->(k)
+        MERGE (e)-[:IN]->(k)
+      )`;
+
+/**
+ * The country code to file an event under, or null when it has none.
+ *
+ * Sentinel cities ("online", "unknown") have no real country, and a code the
+ * static list does not know is rejected rather than guessed — an unknown
+ * (:Country) node with no name would be worse than no edge.
+ */
+function countryCodeForCity(city: Pick<City, "countryCode">): string | null {
+  const code = normalizeCountryCode(city.countryCode);
+  return isValidCountryCode(code) ? code : null;
+}
+
+/**
+ * The display label for a city read straight off a Neo4j record.
+ *
+ * Three city-scoped queries (events / workshops / sessions by city) built this
+ * identical block by hand. They match on `(c:City {id: $cityId})`, so the city
+ * always exists and no country fallback is needed here — unlike the /watch and
+ * style-page queries, where the event may have only a country.
+ */
+function cityLabelFromRecord(record: {
+  get: (key: string) => unknown;
+}): string | undefined {
+  const name = record.get("cityName");
+  if (!name) return undefined;
+
+  return formatCityDisplayLabel({
+    name: name as string,
+    region: (record.get("cityRegion") as string | null) ?? "",
+    countryCode: (record.get("cityCountryCode") as string | null) ?? "",
+  });
+}
+
+
 export async function saveEventForUser(userId: string, eventId: string) {
   const session = driver.session();
   try {
@@ -2527,7 +2628,8 @@ export async function getHiddenEvents(): Promise<TEventCard[]> {
       WITH DISTINCT e, c, p,
            [label IN labels(e) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
       RETURN e.id as eventId, 
-             e.title as title, 
+             e.title as title,
+             e.series as series,
              e.startDate as startDate,
              e.dates as dates,
              c.name as city, 
@@ -2618,7 +2720,7 @@ export async function getHiddenEvents(): Promise<TEventCard[]> {
       return {
         id: eventId,
         title: record.get("title"),
-        series: undefined,
+        series: record.get("series") ?? undefined,
         imageUrl: record.get("imageUrl"),
         date: displayDate,
         city: record.get("city") || "",
@@ -2721,7 +2823,8 @@ export async function getUserCreatedEventCards(
       WITH DISTINCT e, c, p,
            [label IN labels(e) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
       RETURN e.id as eventId, 
-             e.title as title, 
+             e.title as title,
+             e.series as series,
              e.startDate as startDate,
              e.dates as dates,
              e.status as status,
@@ -2812,7 +2915,7 @@ export async function getUserCreatedEventCards(
       return {
         id: eventId,
         title: record.get("title"),
-        series: undefined,
+        series: record.get("series") ?? undefined,
         imageUrl: record.get("imageUrl"),
         date: displayDate,
         city: record.get("city") || "",
@@ -2855,7 +2958,8 @@ export async function getSavedEventsForUser(
       WITH DISTINCT e, c, p, r.createdAt as savedAt,
            [label IN labels(e) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
       RETURN e.id as eventId, 
-             e.title as title, 
+             e.title as title,
+             e.series as series,
              e.startDate as startDate,
              e.dates as dates,
              c.name as city, 
@@ -2957,7 +3061,7 @@ export async function getSavedEventsForUser(
       return {
         id: eventId,
         title: record.get("title"),
-        series: undefined,
+        series: record.get("series") ?? undefined,
         imageUrl: record.get("imageUrl"),
         date: displayDate,
         city: record.get("city") || "",
@@ -3241,11 +3345,16 @@ export const getStyleData = async (
        WITH DISTINCT event
        WHERE (event.status = 'visible' OR event.status IS NULL)
          AND event.startDate IS NOT NULL
-      MATCH (event)-[:IN]->(c:City)
+      // OPTIONAL, plus the country: a required city excluded country-only
+      // events from style pages entirely. The city-FILTERED variant below
+      // still requires one, correctly — you cannot filter by a city an event
+      // does not have.
+      OPTIONAL MATCH (event)-[:IN]->(c:City)
+      OPTIONAL MATCH (event)-[:IN]->(k:Country)
       OPTIONAL MATCH (poster:Image)-[:POSTER_OF]->(event)
-      WITH event, c, poster,
+      WITH event, c, k, poster,
            [label IN labels(event) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
-      RETURN event.id as eventId, event.title as title, event.startDate as date, c.name as city, c.id as cityId, poster.url as imageUrl,
+      RETURN event.id as eventId, event.title as title, event.series as series, event.startDate as date, coalesce(c.name, k.name) as city, c.id as cityId, poster.url as imageUrl,
              CASE 
                WHEN size(eventTypeLabels) > 0 THEN 
                  CASE eventTypeLabels[0]
@@ -3409,7 +3518,7 @@ export const getStyleData = async (
          OPTIONAL MATCH (poster:Image)-[:POSTER_OF]->(event)
          WITH event, c, poster,
               [label IN labels(event) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
-         RETURN event.id as eventId, event.title as title, event.startDate as date, c.name as city, c.id as cityId, poster.url as imageUrl,
+         RETURN event.id as eventId, event.title as title, event.series as series, event.startDate as date, c.name as city, c.id as cityId, poster.url as imageUrl,
                 CASE 
                   WHEN size(eventTypeLabels) > 0 THEN 
                     CASE eventTypeLabels[0]
@@ -3488,7 +3597,7 @@ export const getStyleData = async (
         return {
           id: eventId,
           title: record.get("title"),
-          series: undefined,
+          series: record.get("series") ?? undefined,
           imageUrl: record.get("imageUrl"),
           date: date as string,
           city: city as string,
@@ -3571,7 +3680,7 @@ export const getStyleData = async (
           return {
             id: eventId,
             title: record.get("title"),
-            series: undefined,
+            series: record.get("series") ?? undefined,
             imageUrl: record.get("imageUrl"),
             date: date as string,
             city: city as string,
@@ -3967,7 +4076,7 @@ export const getCityData = async (cityId: string): Promise<CityData | null> => {
        OPTIONAL MATCH (poster:Image)-[:POSTER_OF]->(e)
        WITH e, poster,
             [label IN labels(e) WHERE label IN ['BattleEvent', 'CompetitionEvent', 'ClassEvent', 'WorkshopEvent', 'SessionEvent', 'PartyEvent', 'FestivalEvent', 'PerformanceEvent']] as eventTypeLabels
-       RETURN e.id as eventId, e.title as title, e.startDate as date, 
+       RETURN e.id as eventId, e.title as title, e.series as series, e.startDate as date,
               poster.url as imageUrl,
               CASE 
                 WHEN size(eventTypeLabels) > 0 THEN 
@@ -4027,7 +4136,7 @@ export const getCityData = async (cityId: string): Promise<CityData | null> => {
       return {
         id: eventId,
         title: record.get("title"),
-        series: undefined,
+        series: record.get("series") ?? undefined,
         imageUrl: record.get("imageUrl"),
         date: record.get("date"),
         city: city.name,
@@ -4108,6 +4217,7 @@ export const getCitySchedule = async (
        RETURN e.id as id, e.title as title, e.startDate as startDate,
               e.startTime as startTime, e.endTime as endTime, e.dates as dates,
               e.location as location, c.name as cityName,
+              c.region as cityRegion, c.countryCode as cityCountryCode,
               eventTypeLabel,
               CASE WHEN poster IS NOT NULL THEN {
                 id: poster.id,
@@ -4183,7 +4293,7 @@ export const getCitySchedule = async (
             ? getEventTypeFromLabel(eventTypeLabel) || "Other"
             : "Other",
           location: record.get("location") || undefined,
-          cityName: record.get("cityName") || undefined,
+          cityName: cityLabelFromRecord(record),
           poster: record.get("poster") || null,
           styles: eventStylesMap.get(eventId) || [],
         };
@@ -4232,6 +4342,7 @@ export const getCitySchedule = async (
        RETURN w.id as id, w.title as title, w.startDate as startDate,
               w.startTime as startTime, w.endTime as endTime,
               w.location as location, c.name as cityName,
+              c.region as cityRegion, c.countryCode as cityCountryCode,
               CASE WHEN wPoster IS NOT NULL THEN {
                 id: wPoster.id,
                 title: wPoster.title,
@@ -4301,7 +4412,7 @@ export const getCitySchedule = async (
           dates: undefined, // Workshops use single date
           eventType: "Workshop" as EventType,
           location: record.get("location") || undefined,
-          cityName: record.get("cityName") || undefined,
+          cityName: cityLabelFromRecord(record),
           poster: record.get("poster") || null,
           styles: allStyles,
         };
@@ -4349,6 +4460,8 @@ export const getCitySchedule = async (
       `MATCH (c:City {id: $cityId})<-[:IN]-(s:Session)
        OPTIONAL MATCH (sPoster:Image)-[:POSTER_OF]->(s)
        RETURN s.id as id, s.title as title, s.dates as dates,
+              c.name as cityName,
+              c.region as cityRegion, c.countryCode as cityCountryCode,
               CASE WHEN sPoster IS NOT NULL THEN {
                 id: sPoster.id,
                 title: sPoster.title,
@@ -4428,7 +4541,7 @@ export const getCitySchedule = async (
               : undefined,
           eventType: "Session" as EventType,
           location: record.get("location") || undefined,
-          cityName: record.get("cityName") || undefined,
+          cityName: cityLabelFromRecord(record),
           poster: record.get("poster") || null,
           styles: allStyles,
         };
@@ -5039,6 +5152,23 @@ export async function getEventsWithVideosForWatch(
       return 0;
     };
 
+    // Thumbnails live on the Postgres read model, resolved at publish time —
+    // see lib/utils/event-thumbnail.ts. Reading them back here rather than
+    // re-walking the graph keeps one ladder rather than two.
+    const cardRows = await prisma.eventCard.findMany({
+      where: { eventId: { in: eventIds } },
+      select: {
+        eventId: true,
+        series: true,
+        datePrecision: true,
+        thumbnailVideoSrc: true,
+        thumbnailTier: true,
+        videoCount: true,
+        sectionCount: true,
+      },
+    });
+    const cardById = new Map(cardRows.map((row) => [row.eventId, row]));
+
     // Build TEventCard array
     const result: TEventCard[] = eventsResult.records.map((record) => {
       const eventId = record.get("eventId") as string;
@@ -5054,11 +5184,16 @@ export async function getEventsWithVideosForWatch(
       const displayDate = formatDisplayDate(eventDates, eventStartDate);
       const additionalDatesCount = countAdditionalDates(eventDates);
 
+      const card = cardById.get(eventId);
+
       return {
         id: eventId,
         title: eventTitle,
+        series: card?.series ?? undefined,
         imageUrl: posterUrl || undefined,
         date: displayDate,
+        datePrecision: (card?.datePrecision ??
+          "day") as TEventCard["datePrecision"],
         city: cityName || "",
         cityId: cityId || undefined,
         styles: styles,
@@ -5066,6 +5201,11 @@ export async function getEventsWithVideosForWatch(
         additionalDatesCount: additionalDatesCount,
         status: "visible",
         hasVideos: true, // All events returned have videos by definition
+        thumbnailVideoSrc: card?.thumbnailVideoSrc ?? undefined,
+        thumbnailTier: (card?.thumbnailTier ??
+          undefined) as TEventCard["thumbnailTier"],
+        videoCount: card?.videoCount ?? 0,
+        sectionCount: card?.sectionCount ?? 0,
       };
     });
 
@@ -5210,7 +5350,11 @@ export async function getAllBattleSections(
       ORDER BY eventYear ${sortDirection}, e.updatedAt DESC, e.createdAt DESC, COALESCE(s.position, 999999) ASC
       LIMIT $limit
       OPTIONAL MATCH (e)-[:IN]->(c:City)
-      RETURN e.id as eventId, e.title as eventTitle, e.startDate as eventStartDate, e.dates as eventDates, e.updatedAt as eventUpdatedAt, e.createdAt as eventCreatedAt, s.id as sectionId, s.title as sectionTitle, s.description as sectionDescription, c.name as cityName
+      // Country-only events reach here with no city, which rendered as a blank
+      // label. The direct (:Event)-[:IN]->(:Country) edge gives them a real
+      // one. Sentinel cities have no country edge, so they stay blank.
+      OPTIONAL MATCH (e)-[:IN]->(k:Country)
+      RETURN e.id as eventId, e.title as eventTitle, e.startDate as eventStartDate, e.dates as eventDates, e.updatedAt as eventUpdatedAt, e.createdAt as eventCreatedAt, s.id as sectionId, s.title as sectionTitle, s.description as sectionDescription, c.name as cityName, c.id as cityId, k.name as countryName
       `,
       params
     );
@@ -5316,6 +5460,7 @@ export async function getAllBattleSections(
                id: v.id,
                title: v.title,
                src: v.src,
+               srcType: v.srcType,
                labels: CASE WHEN v IS NULL THEN [] ELSE
                  [label IN labels(v) WHERE label IN ['BattleVideo', 'FreestyleVideo', 'ChoreographyVideo', 'ClassVideo', 'OtherVideo']]
                END,
@@ -5340,6 +5485,7 @@ export async function getAllBattleSections(
         id: string | null;
         title: string | null;
         src: string | null;
+        srcType?: string | null;
         labels?: string[] | null;
         styles?: string[] | null;
       }>) || [];
@@ -5356,6 +5502,7 @@ export async function getAllBattleSections(
           id: rawVideo.id,
           title: rawVideo.title || "",
           src: rawVideo.src || "",
+          srcType: rawVideo.srcType === "youtube" ? "youtube" : undefined,
           type: getVideoType(rawVideo.labels || []),
           styles: videoStyles.length > 0 ? videoStyles : undefined,
         };
@@ -5448,6 +5595,7 @@ export async function getAllBattleSections(
                  id: v.id,
                  title: v.title,
                  src: v.src,
+                 srcType: v.srcType,
                  labels: [label IN labels(v) WHERE label IN ['BattleVideo', 'FreestyleVideo', 'ChoreographyVideo', 'ClassVideo', 'OtherVideo']],
                  styles: videoStyles
                }) as videos
@@ -5461,6 +5609,7 @@ export async function getAllBattleSections(
           id: string | null;
           title: string | null;
           src: string | null;
+          srcType?: string | null;
           labels?: string[] | null;
           styles?: string[] | null;
         }>) || [];
@@ -5477,6 +5626,7 @@ export async function getAllBattleSections(
             id: rawVideo.id,
             title: rawVideo.title || "",
             src: rawVideo.src || "",
+            srcType: rawVideo.srcType === "youtube" ? "youtube" : undefined,
             type: getVideoType(rawVideo.labels || []),
             styles: videoStyles.length > 0 ? videoStyles : undefined,
           };
@@ -5594,7 +5744,17 @@ export async function getAllBattleSections(
       const eventCreatedAt = record.get("eventCreatedAt") as string | null;
       const sectionTitle = record.get("sectionTitle");
       const sectionDescription = record.get("sectionDescription");
-      const cityName = record.get("cityName") as string | null;
+      // Fall back to the country when the event has no real city: a
+      // country-only event rendered a BLANK location on /watch before the
+      // :Country edge existed (198 of 500 sections, measured). Sentinels carry
+      // no country edge, so they stay blank rather than reading "Unknown".
+      const rawCityName = record.get("cityName") as string | null;
+      const rawCityId = record.get("cityId") as string | null;
+      const countryName = record.get("countryName") as string | null;
+      const cityName =
+        rawCityName && !isSentinelCityId(rawCityId)
+          ? rawCityName
+          : (countryName ?? rawCityName);
 
       const formattedEventDate = formatEventDate(eventDates);
 
@@ -5894,7 +6054,7 @@ export async function getEventSections(
           OPTIONAL MATCH (v)-[:STYLE]->(style:Style)
           WITH v, collect(style.name) as videoStyles
           ORDER BY COALESCE(v.position, 999999) ASC
-          RETURN v.id as id, v.title as title, v.src as src,
+          RETURN v.id as id, v.title as title, v.src as src, v.srcType as srcType,
                  [label IN labels(v) WHERE label IN ['BattleVideo', 'FreestyleVideo', 'ChoreographyVideo', 'ClassVideo', 'OtherVideo']] as videoLabels,
                  videoStyles
           `,
@@ -5980,6 +6140,8 @@ export async function getEventSections(
             id: videoId,
             title: videoRecord.get("title"),
             src: videoRecord.get("src"),
+            srcType:
+              videoRecord.get("srcType") === "youtube" ? "youtube" : undefined,
             type: videoType,
             styles: videoStyles.length > 0 ? videoStyles : undefined,
             taggedWinners: taggedUsers.taggedWinners || undefined,
@@ -6015,7 +6177,7 @@ export async function getEventSections(
             OPTIONAL MATCH (v)-[:STYLE]->(style:Style)
             WITH v, collect(style.name) as videoStyles
             ORDER BY COALESCE(v.position, 999999) ASC
-            RETURN v.id as id, v.title as title, v.src as src,
+            RETURN v.id as id, v.title as title, v.src as src, v.srcType as srcType,
                    [label IN labels(v) WHERE label IN ['BattleVideo', 'FreestyleVideo', 'ChoreographyVideo', 'ClassVideo', 'OtherVideo']] as videoLabels,
                    videoStyles
             `,
@@ -6105,6 +6267,8 @@ export async function getEventSections(
               id: videoId,
               title: videoRecord.get("title"),
               src: videoRecord.get("src"),
+              srcType:
+                videoRecord.get("srcType") === "youtube" ? "youtube" : undefined,
               type: videoType,
               styles: videoStyles.length > 0 ? videoStyles : undefined,
               taggedWinners: taggedUsers.taggedWinners || undefined,
@@ -6161,6 +6325,235 @@ export async function getEventSections(
     }
 
     return result;
+  } finally {
+    await session.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Contribution write path (Phase 2)
+//
+// These are deliberately narrow single-field writes. They exist because the
+// full `editEvent` path requires page ownership, and auto-published events have
+// no creator — so `canUpdateEvent` can never pass for a stranger. A correction
+// is a fact, not an edit.
+//
+// Each returns the exact prior value so the caller can persist it as
+// `Contribution.oldValue` in the same transaction that records the change. A
+// correction that cannot reconstruct the prior state is a bug: revert is the
+// only safety mechanism these writes have.
+// ---------------------------------------------------------------------------
+
+/**
+ * Repoint an event at a different city.
+ *
+ * Goes through the same MERGE + country-edge path as `editEvent`: a raw string
+ * write here would create orphan (:City) nodes with no slug and break
+ * /cities/[slug]. The caller must have already run the place_id through
+ * `resolveAndUpsertCityForWrite`.
+ */
+export async function setEventCityInGraph(
+  eventId: string,
+  canonicalCity: City
+): Promise<{ id: string; name: string } | null> {
+  const session = driver.session();
+  const citySlug = canonicalCity.slug || generateCitySlug(canonicalCity);
+
+  try {
+    const prior = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       OPTIONAL MATCH (e)-[:IN]->(c:City)
+       RETURN c.id AS id, c.name AS name`,
+      { eventId }
+    );
+
+    if (prior.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+
+    const priorId = prior.records[0].get("id");
+    const oldCity = priorId
+      ? { id: priorId, name: prior.records[0].get("name") }
+      : null;
+
+    await session.run(
+      `MATCH (e:Event {id: $eventId})
+       WITH e
+       OPTIONAL MATCH (e)-[i:IN]->(:City)
+       DELETE i
+       WITH e
+       MERGE (c:City {id: $city.id})
+       ON CREATE SET
+         c.name = $city.name,
+         c.countryCode = $city.countryCode,
+         c.region = $city.region,
+         c.timezone = $city.timezone,
+         c.latitude = $city.latitude,
+         c.longitude = $city.longitude,
+         c.slug = $citySlug
+       ON MATCH SET
+         c.name = $city.name,
+         c.countryCode = $city.countryCode,
+         c.region = $city.region,
+         c.timezone = $city.timezone,
+         c.latitude = $city.latitude,
+         c.longitude = $city.longitude,
+         c.slug = $citySlug
+       MERGE (e)-[:IN]->(c)
+       SET e.updatedAt = $updatedAt` + COUNTRY_EDGE_CYPHER,
+      {
+        eventId,
+        city: canonicalCity,
+        citySlug,
+        countryCode: countryCodeForCity(canonicalCity),
+        updatedAt: new Date().toISOString(),
+      }
+    );
+
+    return oldCity;
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * Set an event's title, returning the prior one.
+ */
+export async function setEventTitleInGraph(
+  eventId: string,
+  title: string
+): Promise<string | null> {
+  const session = driver.session();
+  try {
+    const result = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       WITH e, e.title AS oldTitle
+       SET e.title = $title, e.updatedAt = $updatedAt
+       RETURN oldTitle`,
+      { eventId, title, updatedAt: new Date().toISOString() }
+    );
+
+    if (result.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+
+    return result.records[0].get("oldTitle");
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * Set an event's series (the edition-agnostic name), returning the prior one.
+ */
+export async function setEventSeriesInGraph(
+  eventId: string,
+  series: string | null
+): Promise<string | null> {
+  const session = driver.session();
+  try {
+    const result = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       WITH e, e.series AS oldSeries
+       SET e.series = $series, e.updatedAt = $updatedAt
+       RETURN oldSeries`,
+      { eventId, series, updatedAt: new Date().toISOString() }
+    );
+
+    if (result.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+
+    return result.records[0].get("oldSeries");
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * Replace an event's date, returning the prior `startDate` / `dates` pair.
+ *
+ * `dates` is stored as a JSON string on the node (matching `insertEvent`), so
+ * the prior value is handed back verbatim for the audit row rather than parsed.
+ */
+export async function setEventDateInGraph(
+  eventId: string,
+  startDate: string,
+  datesJson: string | null
+): Promise<{ startDate: string | null; dates: string | null }> {
+  const session = driver.session();
+  try {
+    const result = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       WITH e, e.startDate AS oldStartDate, e.dates AS oldDates
+       SET e.startDate = $startDate,
+           e.dates = $dates,
+           e.updatedAt = $updatedAt
+       RETURN oldStartDate, oldDates`,
+      {
+        eventId,
+        startDate,
+        dates: datesJson,
+        updatedAt: new Date().toISOString(),
+      }
+    );
+
+    if (result.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+
+    return {
+      startDate: result.records[0].get("oldStartDate"),
+      dates: result.records[0].get("oldDates"),
+    };
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * Replace the event-level style set, returning the prior styles.
+ *
+ * Styles must already be canonical (`normalizeStyleNames`): the `dance_styles`
+ * registry is the authority and an unregistered name would MERGE a (:Style)
+ * node that nothing else recognises.
+ */
+export async function setEventStylesInGraph(
+  eventId: string,
+  styles: string[]
+): Promise<string[]> {
+  const session = driver.session();
+  try {
+    const prior = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       OPTIONAL MATCH (e)-[:STYLE]->(s:Style)
+       RETURN collect(s.name) AS styles`,
+      { eventId }
+    );
+
+    if (prior.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+
+    const oldStyles = (prior.records[0].get("styles") as string[]) ?? [];
+
+    await session.run(
+      `MATCH (e:Event {id: $eventId})
+       WITH e
+       OPTIONAL MATCH (e)-[r:STYLE]->(:Style)
+       DELETE r
+       WITH e, $styles AS styles
+       SET e.updatedAt = $updatedAt
+       WITH e, styles
+       UNWIND (CASE WHEN size(styles) = 0 THEN [null] ELSE styles END) AS styleName
+       FOREACH (_ IN CASE WHEN styleName IS NULL THEN [] ELSE [1] END |
+         MERGE (style:Style {name: styleName})
+         MERGE (e)-[:STYLE]->(style)
+       )`,
+      { eventId, styles, updatedAt: new Date().toISOString() }
+    );
+
+    return oldStyles;
   } finally {
     await session.close();
   }
