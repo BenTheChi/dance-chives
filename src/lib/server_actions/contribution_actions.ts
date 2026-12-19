@@ -29,6 +29,7 @@ import { prisma } from "@/lib/primsa";
 import { rawWrite } from "@/lib/action-log/postgres";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
+import { zonedStartOfDayToUtc } from "@/lib/utils/timezone-utils";
 import { resolveAndUpsertCityForWrite } from "@/db/queries/city";
 import {
   setEventCityInGraph,
@@ -265,16 +266,26 @@ export const applyDateCorrection = logged("correction.date", async function appl
     const startDateIso = `${yyyy}-${mm}-${dd}`;
     const datesJson = JSON.stringify([{ date: dateMmddyyyy }]);
 
+    const card = await prisma.eventCard.findUnique({
+      where: { eventId },
+      select: {
+        datePrecision: true,
+        displayDateLocal: true,
+        eventTimezone: true,
+      },
+    });
+
+    // Before any write, so a day that doesn't exist (02/31) changes nothing.
+    const startUtc = zonedStartOfDayToUtc({
+      dateMmddyyyy,
+      timeZone: card?.eventTimezone || "UTC",
+    });
+
     const oldDate = await setEventDateInGraph(
       eventId,
       startDateIso,
       datesJson,
     );
-
-    const card = await prisma.eventCard.findUnique({
-      where: { eventId },
-      select: { datePrecision: true, displayDateLocal: true },
-    });
 
     await prisma.eventCard.update({
       where: { eventId },
@@ -285,8 +296,22 @@ export const applyDateCorrection = logged("correction.date", async function appl
       },
     });
 
-    // event_dates drives the calendar; rebuild it for the single corrected day.
-    await prisma.eventDate.deleteMany({ where: { eventId } });
+    // The homepage lists and the dates dialog read event_dates, and an event
+    // with no row there disappears from them. Add the new day before removing
+    // the old ones, so a failure between the two never leaves it with none.
+    const newDate = await prisma.eventDate.create({
+      data: {
+        eventId,
+        kind: "allDay",
+        startUtc,
+        endUtc: null,
+        localDate: new Date(`${startDateIso}T00:00:00.000Z`),
+      },
+      select: { id: true },
+    });
+    await prisma.eventDate.deleteMany({
+      where: { eventId, id: { not: newDate.id } },
+    });
 
     const contributionId = await recordContribution({
       eventId,

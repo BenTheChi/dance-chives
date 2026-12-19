@@ -11,7 +11,7 @@
 const mockPrisma = {
   contribution: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
   eventCard: { update: jest.fn(), findUnique: jest.fn() },
-  eventDate: { deleteMany: jest.fn() },
+  eventDate: { create: jest.fn(), deleteMany: jest.fn() },
   $executeRaw: jest.fn(),
   $queryRaw: jest.fn().mockResolvedValue([]),
 };
@@ -86,6 +86,7 @@ function signedInAs(id: string, auth = 0) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.contribution.create.mockResolvedValue({ id: "contrib_1" });
+  mockPrisma.eventDate.create.mockResolvedValue({ id: "date_new" });
   mockPrisma.eventCard.findUnique.mockResolvedValue({
     datePrecision: "year",
     displayDateLocal: "01/01/2019",
@@ -267,6 +268,54 @@ describe("date corrections", () => {
         }),
       }),
     );
+  });
+
+  it("replaces the event's date row with the corrected day", async () => {
+    signedInAs("u1");
+    mockPrisma.eventCard.findUnique.mockResolvedValue({
+      datePrecision: "year",
+      displayDateLocal: "01/01/2019",
+      eventTimezone: "Asia/Tokyo",
+    });
+
+    const result = await applyDateCorrection("e1", "05/04/2019", "day");
+
+    expect(result.status).toBe(200);
+    expect(mockPrisma.eventDate.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          eventId: "e1",
+          kind: "allDay",
+          // Midnight in Tokyo.
+          startUtc: new Date("2019-05-03T15:00:00.000Z"),
+          endUtc: null,
+          localDate: new Date("2019-05-04T00:00:00.000Z"),
+        },
+      }),
+    );
+    expect(mockPrisma.eventDate.deleteMany).toHaveBeenCalledWith({
+      where: { eventId: "e1", id: { not: "date_new" } },
+    });
+  });
+
+  it("keeps the old date row when the new one cannot be saved", async () => {
+    signedInAs("u1");
+    mockPrisma.eventDate.create.mockRejectedValue(new Error("neon down"));
+
+    const result = await applyDateCorrection("e1", "05/04/2019", "day");
+
+    expect(result.status).toBe(500);
+    expect(mockPrisma.eventDate.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing for a day that does not exist", async () => {
+    signedInAs("u1");
+
+    const result = await applyDateCorrection("e1", "02/31/2019", "day");
+
+    expect(result.status).toBe(500);
+    expect(mockGraph.setEventDateInGraph).not.toHaveBeenCalled();
+    expect(mockPrisma.eventCard.update).not.toHaveBeenCalled();
   });
 
   it("rejects a malformed date before writing anything", async () => {
