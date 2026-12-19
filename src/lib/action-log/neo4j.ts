@@ -67,7 +67,7 @@ const HUBS: ReadonlySet<string> = new Set(["City", "Country", "Style", "IngestRu
 
 /** What hangs below each node, for deletes that name only the top. */
 const BELOW: Readonly<Record<string, RegExp>> = {
-  Event: /:(Section|Bracket|Video)\b/,
+  Event: /:(Section|Bracket|Video|Image)\b/,
   Section: /:(Bracket|Video)\b/,
   Bracket: /:Video\b/,
 };
@@ -190,7 +190,11 @@ const below = (kind: string) => `
   MATCH (n:${kind}) WHERE n.id IN $ids
   MATCH (n)<-[:IN*1..4]-(d)
   WHERE d:Section OR d:Bracket OR d:Video
-  RETURN DISTINCT labels(d) AS labels, properties(d) AS props`;
+  RETURN labels(d) AS labels, properties(d) AS props
+  UNION
+  MATCH (n:${kind}) WHERE n.id IN $ids
+  MATCH (n)<-[:IN*0..4]-(owner)<-[:PHOTO|POSTER_OF|ORIGINAL_POSTER_OF]-(d:Image)
+  RETURN labels(d) AS labels, properties(d) AS props`;
 
 /**
  * Reads go through a default (write-mode) session on purpose: that is served by

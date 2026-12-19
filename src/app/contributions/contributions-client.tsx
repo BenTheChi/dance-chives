@@ -174,7 +174,9 @@ export function ContributionsClient({
                       ) : null}
                     </td>
                     <td className="py-3 pr-4">
-                      {row.user?.username ?? row.user?.name ?? "—"}
+                      {row.user
+                        ? (row.user.username ?? row.user.name ?? "—")
+                        : "Deleted account"}
                     </td>
                     <td className="py-3 pr-4">
                       <Link

@@ -372,6 +372,16 @@ export const executeAccountMerge = logged("user.merge", async function executeAc
     } as any,
   });
 
+  // Corrections are theirs whichever account they made them from.
+  await prisma.contribution.updateMany({
+    where: { userId: sourceUserId },
+    data: { userId: targetUserId },
+  });
+  await prisma.contribution.updateMany({
+    where: { revertedBy: sourceUserId },
+    data: { revertedBy: targetUserId },
+  });
+
   // Delete the source user after merge is complete (from both PostgreSQL and Neo4j)
   await prisma.user.delete({
     where: { id: sourceUserId },

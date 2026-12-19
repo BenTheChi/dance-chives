@@ -20,6 +20,8 @@ export interface Touch {
   /** null: did not exist. */
   before: Row | null;
   after: Row | null;
+  /** Why, when that differs from the rest of the action. */
+  because?: string;
 }
 
 export interface Change {
@@ -30,6 +32,7 @@ export interface Change {
   changes: Record<string, { old: unknown; new: unknown }>;
   before: Row | null;
   after: Row | null;
+  because?: string;
 }
 
 /** Bookkeeping that moves on every save and so never makes a row "changed". */
@@ -94,7 +97,7 @@ export function netChanges(touches: Iterable<Touch>): Change[] {
 
   return all.flatMap((touch) => {
     if (cancelled.has(touch)) return [];
-    const { store, resource, resourceId, before, after } = touch;
+    const { store, resource, resourceId, before, after, because } = touch;
     const changes = diff(before, after);
     const operation = !before ? "create" : !after ? "delete" : "update";
     if (
@@ -103,6 +106,17 @@ export function netChanges(touches: Iterable<Touch>): Change[] {
     ) {
       return [];
     }
-    return [{ store, resource, resourceId, operation, changes, before, after }];
+    return [
+      {
+        store,
+        resource,
+        resourceId,
+        operation,
+        changes,
+        before,
+        after,
+        ...(because ? { because } : {}),
+      },
+    ];
   });
 }

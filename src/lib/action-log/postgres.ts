@@ -21,6 +21,7 @@ import {
   recordUnaccounted,
   type LogEntry,
 } from "./action";
+import { keysInto } from "./dependents";
 import type { Row } from "./net-changes";
 import { EXCLUDED_MODELS, primaryKeyOf, redact } from "./resources";
 
@@ -92,6 +93,7 @@ async function record(
   model: string,
   before: Row | null,
   after: Row | null,
+  because?: string,
 ): Promise<void> {
   const row = after ?? before;
   if (!row) return;
@@ -102,6 +104,7 @@ async function record(
     keyFields: primaryKeyOf(model),
     before: before && redact(before),
     after: after && redact(after),
+    ...(because ? { because } : {}),
   });
 }
 
@@ -114,6 +117,62 @@ async function quietly(what: string, work: () => Promise<void>): Promise<void> {
     console.error(`[action-log] could not record ${what}`, error);
     await recordUnaccounted("postgres", what);
   }
+}
+
+interface Dependent {
+  model: string;
+  row: Row;
+  because: string;
+}
+
+/** Rows Postgres will remove or blank if these are deleted, at any depth. */
+async function dependentsOf(
+  base: PrismaClient,
+  model: string,
+  rows: Row[],
+  seen = new Set<string>(),
+): Promise<Dependent[]> {
+  const found: Dependent[] = [];
+  if (rows.length === 0) return found;
+  for (const key of await keysInto(base, model)) {
+    const children = (await delegate(base, key.child).findMany({
+      where: {
+        OR: rows.map((row) =>
+          Object.fromEntries(key.fields.map((f) => [f.child, row[f.parent]])),
+        ),
+      },
+    })) as Row[];
+    const fresh = children.filter((row) => {
+      const id = `${key.child}:${idOf(key.child, row)}`;
+      return !seen.has(id) && seen.add(id);
+    });
+    for (const row of fresh) {
+      const parent = rows.find((p) =>
+        key.fields.every((f) => p[f.parent] === row[f.child]),
+      );
+      found.push({
+        model: key.child,
+        row,
+        because: `because ${model} ${parent ? idOf(model, parent) : ""} was deleted`,
+      });
+    }
+    if (key.cascades) {
+      found.push(...(await dependentsOf(base, key.child, fresh, seen)));
+    }
+  }
+  return found;
+}
+
+async function rowsNow(
+  base: PrismaClient,
+  model: string,
+  rows: Row[],
+): Promise<Map<string, Row>> {
+  if (rows.length === 0) return new Map();
+  const found = (await delegate(base, model).findMany({
+    where: { OR: rows.map((row) => keyWhere(model, row)) },
+  })) as Row[];
+  return new Map(found.map((row) => [idOf(model, row), row]));
 }
 
 async function loggedWrite(
@@ -139,6 +198,13 @@ async function loggedWrite(
         const row = (await table.findUnique({ where: args.where })) as Row | null;
         if (row) before.push(row);
       }
+    });
+  }
+
+  const dependents: Dependent[] = [];
+  if (operation.startsWith("delete")) {
+    await quietly(`${what} (what goes with it)`, async () => {
+      dependents.push(...(await dependentsOf(base, model, before)));
     });
   }
 
@@ -180,19 +246,27 @@ async function loggedWrite(
   await quietly(what, async () => {
     const touched = created ?? before;
     const gone = operation.startsWith("delete");
-    const after = new Map<string, Row>();
-    if (!gone && touched.length > 0) {
-      const rows = (await table.findMany({
-        where: { OR: touched.map((row) => keyWhere(model, row)) },
-      })) as Row[];
-      for (const row of rows) after.set(idOf(model, row), row);
-    }
+    const after = gone
+      ? new Map<string, Row>()
+      : await rowsNow(base, model, touched);
     for (const row of touched) {
       await record(
         model,
         created ? null : row,
         after.get(idOf(model, row)) ?? null,
       );
+    }
+    // Read back rather than assumed: a key may remove the row or only blank it.
+    for (const child of new Set(dependents.map((d) => d.model))) {
+      const mine = dependents.filter((d) => d.model === child);
+      const now = await rowsNow(
+        base,
+        child,
+        mine.map((d) => d.row),
+      );
+      for (const { row, because } of mine) {
+        await record(child, row, now.get(idOf(child, row)) ?? null, because);
+      }
     }
     if (hasNestedWrite(model, args)) {
       await recordUnaccounted("postgres", `${what} (nested write)`);

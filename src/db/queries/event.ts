@@ -1103,7 +1103,9 @@ export const getEvent = async (
 };
 
 /**
- * Delete an event and all its associated nodes (images, sections, brackets, videos)
+ * Delete an event and all its associated nodes (images, sections, brackets, videos).
+ * The graph does not cascade: deleting only the event would leave every one of
+ * those behind, attached to nothing.
  * Also deletes the event card from PostgreSQL (which cascades to event dates and section cards)
  */
 export const deleteEvent = async (eventId: string): Promise<boolean> => {
@@ -1114,6 +1116,13 @@ export const deleteEvent = async (eventId: string): Promise<boolean> => {
     await session.run(
       `
       MATCH (e:Event {id: $id})
+      OPTIONAL MATCH (e)<-[:IN*1..4]-(part)
+      WHERE part:Section OR part:Bracket OR part:Video
+      WITH e, collect(DISTINCT part) AS parts
+      UNWIND [e] + parts AS owner
+      OPTIONAL MATCH (owner)<-[:PHOTO|POSTER_OF|ORIGINAL_POSTER_OF]-(image:Image)
+      WITH e, parts, collect(DISTINCT image) AS images
+      FOREACH (n IN parts + images | DETACH DELETE n)
       DETACH DELETE e
     `,
       { id: eventId }

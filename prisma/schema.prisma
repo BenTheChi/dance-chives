@@ -618,10 +618,12 @@ model Contribution {
   /// Optional supporting URL or note supplied by the member.
   evidence String?
 
-  /// Never null — members only. Anonymous writes are rejected at the server
-  /// action, not merely hidden in the UI.
-  userId String
-  user   User   @relation("ContributionAuthor", fields: [userId], references: [id])
+  /// Members only: anonymous writes are rejected at the server action, not
+  /// merely hidden in the UI. Null means the author has since deleted their
+  /// account. The correction outlives them, because it is evidence about the
+  /// event.
+  userId String?
+  user   User?   @relation("ContributionAuthor", fields: [userId], references: [id], onDelete: SetNull)
 
   /// applied | reverted | superseded
   status     String    @default("applied")

@@ -190,10 +190,12 @@ async function flush(open: OpenAction): Promise<void> {
       evidence: open.evidence ?? null,
     };
     const entries: LogEntry[] = [
-      ...netChanges(open.touches.values()).map((change) => ({
+      ...netChanges(open.touches.values()).map(({ because, ...change }) => ({
         id: randomUUID(),
         ...common,
         ...change,
+        evidence:
+          [because, common.evidence].filter(Boolean).join(" | ") || null,
       })),
       ...open.unaccounted.map(({ store, detail }) => ({
         id: randomUUID(),
