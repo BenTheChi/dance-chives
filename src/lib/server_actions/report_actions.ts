@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { Resend } from "resend";
 import * as z from "zod";
 
@@ -33,7 +34,7 @@ const reportSubmissionSchema = z.object({
  * @param formData - FormData containing report parameters and optional file
  * @returns Object with success status and optional error message
  */
-export async function submitReport(
+export const submitReport = logged("report.create", async function submitReport(
   formData: FormData
 ): Promise<{ success: boolean; error?: string }> {
   try {
@@ -219,4 +220,4 @@ This report was submitted through the Dance Chives reporting system.
           : "An unexpected error occurred. Please try again later.",
     };
   }
-}
+});

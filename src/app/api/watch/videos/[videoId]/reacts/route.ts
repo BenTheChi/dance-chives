@@ -1,3 +1,4 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/primsa";
@@ -53,7 +54,7 @@ export async function GET(
   }
 }
 
-export async function POST(
+export const POST = logged("video.react", async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ videoId: string }> }
 ) {
@@ -98,9 +99,9 @@ export async function POST(
       { status: 500 }
     );
   }
-}
+});
 
-export async function DELETE(
+export const DELETE = logged("video.react", async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ videoId: string }> }
 ) {
@@ -135,4 +136,4 @@ export async function DELETE(
       { status: 500 }
     );
   }
-}
+});

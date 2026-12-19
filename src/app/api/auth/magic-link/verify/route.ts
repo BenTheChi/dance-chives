@@ -1,9 +1,10 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/primsa";
 import { consumeMagicLinkToken } from "@/lib/utils/magicLink";
 import { signIn } from "@/auth";
 
-export async function POST(req: NextRequest) {
+export const POST = logged("login.magic-link", async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const token = body?.token;
@@ -60,6 +61,6 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-}
+}, "system/login");
 
 

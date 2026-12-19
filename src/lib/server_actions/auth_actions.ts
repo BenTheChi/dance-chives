@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { redirect } from "next/navigation";
 import { revalidatePath, revalidateTag } from "next/cache";
 import {
@@ -217,7 +218,7 @@ export async function getUnclaimedUserTagCount(
   }
 }
 
-export async function executeAccountMerge(params: {
+export const executeAccountMerge = logged("user.merge", async function executeAccountMerge(params: {
   sourceUserId: string;
   targetUserId: string;
   wipeRelationships?: boolean;
@@ -378,9 +379,9 @@ export async function executeAccountMerge(params: {
   }
 
   return { success: true };
-}
+});
 
-export async function createUnclaimedUser(
+export const createUnclaimedUser = logged("user.create-unclaimed", async function createUnclaimedUser(
   displayName: string,
   instagram: string,
 ): Promise<{ success: boolean; user?: UserSearchItem; error?: string }> {
@@ -488,9 +489,9 @@ export async function createUnclaimedUser(
           : "Failed to create unclaimed user",
     };
   }
-}
+});
 
-export async function signup(
+export const signup = logged("user.signup", async function signup(
   formData: FormData,
 ): Promise<{ success: boolean; error?: string }> {
   const session = await auth();
@@ -857,12 +858,12 @@ export async function signup(
     console.error("❌ Signup failed:", error);
     return { success: false, error: "Failed to signup" };
   }
-}
+});
 
 /**
  * Update user's auth level in PostgreSQL
  */
-export async function updateUserAuthLevel(userId: string, authLevel: number) {
+export const updateUserAuthLevel = logged("user.auth-level", async function updateUserAuthLevel(userId: string, authLevel: number) {
   try {
     const updatedUser = await prisma.user.update({
       where: { id: userId },
@@ -882,12 +883,12 @@ export async function updateUserAuthLevel(userId: string, authLevel: number) {
     console.error("Failed to update user auth level:", error);
     return { success: false, error: "Failed to update auth level" };
   }
-}
+});
 
 /**
  * Update current user's auth level (for self-service)
  */
-export async function updateMyAuthLevel(authLevel: number) {
+export const updateMyAuthLevel = logged("user.auth-level", async function updateMyAuthLevel(authLevel: number) {
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -895,7 +896,7 @@ export async function updateMyAuthLevel(authLevel: number) {
   }
 
   return await updateUserAuthLevel(session.user.id, authLevel);
-}
+});
 
 /**
  * Get user's current auth level from PostgreSQL
@@ -1381,7 +1382,7 @@ export async function getUserProfile(userIdOrUsername: string) {
  * Update user profile in Neo4j
  * Does NOT update username (cannot be changed after signup)
  */
-export async function updateUserProfile(userId: string, formData: FormData) {
+export const updateUserProfile = logged("user.edit", async function updateUserProfile(userId: string, formData: FormData) {
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -1625,7 +1626,7 @@ export async function updateUserProfile(userId: string, formData: FormData) {
         error instanceof Error ? error.message : "Failed to update profile",
     };
   }
-}
+});
 
 /**
  * Get all event IDs created by a user
@@ -1718,7 +1719,7 @@ async function transferUserEventsToAdmin(userId: string): Promise<void> {
  * Only the user themselves or Admin+ can delete users
  * Super admin cannot delete themselves
  */
-export async function deleteUserAccount(
+export const deleteUserAccount = logged("user.delete", async function deleteUserAccount(
   targetUserId: string,
   deleteEvents: boolean,
   usernameConfirmation?: string,
@@ -1867,12 +1868,12 @@ export async function deleteUserAccount(
         error instanceof Error ? error.message : "Failed to delete account",
     };
   }
-}
+});
 
 /**
  * Update user's opt-out of marketing preference
  */
-export async function updateOptOutOfMarketing(optOut: boolean) {
+export const updateOptOutOfMarketing = logged("user.marketing", async function updateOptOutOfMarketing(optOut: boolean) {
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -1898,4 +1899,4 @@ export async function updateOptOutOfMarketing(optOut: boolean) {
           : "Failed to update marketing preference",
     };
   }
-}
+});

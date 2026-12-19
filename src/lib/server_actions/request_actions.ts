@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { auth } from "@/auth";
 import type { Session } from "next-auth";
 import { prisma } from "@/lib/primsa";
@@ -313,7 +314,7 @@ async function cancelRequest(
 // Tagging Requests
 // ============================================================================
 
-export async function createTaggingRequest(
+export const createTaggingRequest = logged("request.tag", async function createTaggingRequest(
   eventId: string,
   videoId?: string,
   sectionId?: string,
@@ -561,9 +562,9 @@ export async function createTaggingRequest(
   // This prevents duplicate request creation.
 
   return { success: true, request, isExisting: false };
-}
+});
 
-export async function approveTaggingRequest(
+export const approveTaggingRequest = logged("request.tag-approve", async function approveTaggingRequest(
   requestId: string,
   message?: string
 ) {
@@ -755,9 +756,9 @@ export async function approveTaggingRequest(
   }
 
   return { success: true };
-}
+});
 
-export async function denyTaggingRequest(requestId: string, message?: string) {
+export const denyTaggingRequest = logged("request.tag-deny", async function denyTaggingRequest(requestId: string, message?: string) {
   const approverId = await requireAuth();
 
   const request = await prisma.taggingRequest.findUnique({
@@ -869,13 +870,13 @@ export async function denyTaggingRequest(requestId: string, message?: string) {
   );
 
   return { success: true };
-}
+});
 
 // ============================================================================
 // Team Member Requests
 // ============================================================================
 
-export async function createTeamMemberRequest(eventId: string) {
+export const createTeamMemberRequest = logged("request.team", async function createTeamMemberRequest(eventId: string) {
   const senderId = await requireAuth();
 
   // Validate event exists in Neo4j
@@ -943,9 +944,9 @@ export async function createTeamMemberRequest(eventId: string) {
   }
 
   return { success: true, request };
-}
+});
 
-export async function approveTeamMemberRequest(
+export const approveTeamMemberRequest = logged("request.team-approve", async function approveTeamMemberRequest(
   requestId: string,
   message?: string
 ) {
@@ -1016,9 +1017,9 @@ export async function approveTeamMemberRequest(
   );
 
   return { success: true };
-}
+});
 
-export async function denyTeamMemberRequest(
+export const denyTeamMemberRequest = logged("request.team-deny", async function denyTeamMemberRequest(
   requestId: string,
   message?: string
 ) {
@@ -1080,13 +1081,13 @@ export async function denyTeamMemberRequest(
   );
 
   return { success: true };
-}
+});
 
 // ============================================================================
 // Ownership Requests
 // ============================================================================
 
-export async function createOwnershipRequest(eventId: string) {
+export const createOwnershipRequest = logged("request.ownership", async function createOwnershipRequest(eventId: string) {
   const senderId = await requireAuth();
 
   // Validate event exists in Neo4j
@@ -1146,7 +1147,7 @@ export async function createOwnershipRequest(eventId: string) {
   }
 
   return { success: true, request };
-}
+});
 
 export async function hasPendingOwnershipRequest(eventId: string) {
   const senderId = await requireAuth();
@@ -1176,7 +1177,7 @@ export async function hasPendingTeamMemberRequest(eventId: string) {
   return !!existingRequest;
 }
 
-export async function approveOwnershipRequest(
+export const approveOwnershipRequest = logged("request.ownership-approve", async function approveOwnershipRequest(
   requestId: string,
   addOldCreatorAsTeamMember: boolean = false
 ) {
@@ -1273,9 +1274,9 @@ export async function approveOwnershipRequest(
   );
 
   return { success: true };
-}
+});
 
-export async function denyOwnershipRequest(
+export const denyOwnershipRequest = logged("request.ownership-deny", async function denyOwnershipRequest(
   requestId: string,
   message?: string
 ) {
@@ -1335,20 +1336,20 @@ export async function denyOwnershipRequest(
   );
 
   return { success: true };
-}
+});
 
-export async function cancelOwnershipRequest(requestId: string) {
+export const cancelOwnershipRequest = logged("request.ownership-cancel", async function cancelOwnershipRequest(requestId: string) {
   const userId = await requireAuth();
   await cancelRequest(REQUEST_TYPES.OWNERSHIP, requestId, userId);
 
   return { success: true };
-}
+});
 
 // ============================================================================
 // Authorization Level Change Requests
 // ============================================================================
 
-export async function createAuthLevelChangeRequest(
+export const createAuthLevelChangeRequest = logged("request.auth-level", async function createAuthLevelChangeRequest(
   targetUserId: string,
   requestedLevel: number,
   message: string
@@ -1432,9 +1433,9 @@ export async function createAuthLevelChangeRequest(
   }
 
   return { success: true, request };
-}
+});
 
-export async function approveAuthLevelChangeRequest(
+export const approveAuthLevelChangeRequest = logged("request.auth-level-approve", async function approveAuthLevelChangeRequest(
   requestId: string,
   message?: string
 ) {
@@ -1519,9 +1520,9 @@ export async function approveAuthLevelChangeRequest(
   );
 
   return { success: true };
-}
+});
 
-export async function denyAuthLevelChangeRequest(
+export const denyAuthLevelChangeRequest = logged("request.auth-level-deny", async function denyAuthLevelChangeRequest(
   requestId: string,
   message?: string
 ) {
@@ -1586,29 +1587,29 @@ export async function denyAuthLevelChangeRequest(
   );
 
   return { success: true };
-}
+});
 
 // ============================================================================
 // Cancel Requests
 // ============================================================================
 
-export async function cancelTaggingRequest(requestId: string) {
+export const cancelTaggingRequest = logged("request.tag-cancel", async function cancelTaggingRequest(requestId: string) {
   const userId = await requireAuth();
   await cancelRequest(REQUEST_TYPES.TAGGING, requestId, userId);
   return { success: true };
-}
+});
 
-export async function cancelTeamMemberRequest(requestId: string) {
+export const cancelTeamMemberRequest = logged("request.team-cancel", async function cancelTeamMemberRequest(requestId: string) {
   const userId = await requireAuth();
   await cancelRequest(REQUEST_TYPES.TEAM_MEMBER, requestId, userId);
   return { success: true };
-}
+});
 
-export async function cancelAuthLevelChangeRequest(requestId: string) {
+export const cancelAuthLevelChangeRequest = logged("request.auth-level-cancel", async function cancelAuthLevelChangeRequest(requestId: string) {
   const userId = await requireAuth();
   await cancelRequest(REQUEST_TYPES.AUTH_LEVEL_CHANGE, requestId, userId);
   return { success: true };
-}
+});
 
 // ============================================================================
 // Fetch Requests
@@ -2042,7 +2043,7 @@ export async function getNotifications(limit: number = 50, isOld?: boolean) {
   return notifications;
 }
 
-export async function markNotificationAsOld(notificationId: string) {
+export const markNotificationAsOld = logged("notification.read", async function markNotificationAsOld(notificationId: string) {
   const userId = await requireAuth();
 
   await prisma.notification.update({
@@ -2054,9 +2055,9 @@ export async function markNotificationAsOld(notificationId: string) {
   });
 
   return { success: true };
-}
+});
 
-export async function markAllNotificationsAsOld() {
+export const markAllNotificationsAsOld = logged("notification.read", async function markAllNotificationsAsOld() {
   const userId = await requireAuth();
 
   await prisma.notification.updateMany({
@@ -2068,7 +2069,7 @@ export async function markAllNotificationsAsOld() {
   });
 
   return { success: true };
-}
+});
 
 export async function getNewNotificationCount() {
   const session = await auth();
@@ -2342,7 +2343,7 @@ export async function getSavedEventsForUser(): Promise<TEventCard[]> {
  * Tag self with a role in an event
  * All logged-in users can tag directly
  */
-export async function tagSelfWithRole(eventId: string, role: string) {
+export const tagSelfWithRole = logged("tag.self", async function tagSelfWithRole(eventId: string, role: string) {
   const userId = await requireAuth();
   const session = await auth();
 
@@ -2367,7 +2368,7 @@ export async function tagSelfWithRole(eventId: string, role: string) {
     console.error("Error tagging self with role:", error);
     throw error;
   }
-}
+});
 
 /**
  * Tag self in a video
@@ -2375,7 +2376,7 @@ export async function tagSelfWithRole(eventId: string, role: string) {
  * Otherwise, creates a tagging request
  * Role is required
  */
-export async function tagSelfInVideo(
+export const tagSelfInVideo = logged("tag.self", async function tagSelfInVideo(
   eventId: string,
   videoId: string,
   role: string
@@ -2477,14 +2478,14 @@ export async function tagSelfInVideo(
     console.error("Error tagging self in video:", error);
     throw error;
   }
-}
+});
 
 /**
  * Tag self in a section
  * All logged-in users can tag directly
  * Role is required
  */
-export async function tagSelfInSection(
+export const tagSelfInSection = logged("tag.self", async function tagSelfInSection(
   eventId: string,
   sectionId: string,
   role: string
@@ -2548,14 +2549,14 @@ export async function tagSelfInSection(
     console.error("Error tagging self in section:", error);
     throw error;
   }
-}
+});
 
 /**
  * Remove tag from video
  * Users can remove their own tags directly
  * Privileged users can remove any tags
  */
-export async function removeTagFromVideo(
+export const removeTagFromVideo = logged("tag.remove", async function removeTagFromVideo(
   eventId: string,
   videoId: string,
   userId: string
@@ -2604,14 +2605,14 @@ export async function removeTagFromVideo(
     // User trying to remove someone else's tag without permission
     throw new Error("You do not have permission to remove this tag");
   }
-}
+});
 
 /**
  * Remove tag from section
  * Users can remove their own tags directly
  * Privileged users can remove any tags
  */
-export async function removeTagFromSection(
+export const removeTagFromSection = logged("tag.remove", async function removeTagFromSection(
   eventId: string,
   sectionId: string,
   userId: string
@@ -2660,14 +2661,14 @@ export async function removeTagFromSection(
     // User trying to remove someone else's tag without permission
     throw new Error("You do not have permission to remove this tag");
   }
-}
+});
 
 /**
  * Remove judge tag from section
  * Users can remove their own tags directly
  * Privileged users can remove any tags
  */
-export async function removeJudgeFromSection(
+export const removeJudgeFromSection = logged("tag.remove", async function removeJudgeFromSection(
   eventId: string,
   sectionId: string,
   userId: string
@@ -2716,7 +2717,7 @@ export async function removeJudgeFromSection(
     // User trying to remove someone else's tag without permission
     throw new Error("You do not have permission to remove this tag");
   }
-}
+});
 
 /**
  * Check if a user is a winner of a section
@@ -2747,7 +2748,7 @@ export async function checkUserJudgeOfSection(
  * Users can remove their own roles directly
  * Privileged users can remove any roles
  */
-export async function removeRoleFromEvent(
+export const removeRoleFromEvent = logged("tag.remove", async function removeRoleFromEvent(
   eventId: string,
   userId: string,
   role: string
@@ -2787,14 +2788,14 @@ export async function removeRoleFromEvent(
     // User trying to remove someone else's role without permission
     throw new Error("You do not have permission to remove this role");
   }
-}
+});
 
 /**
  * Mark a user as winner of a video (for event editors)
  * Requires event editor permissions
  * Accepts either userId or username - if userId is not provided, looks up by username
  */
-export async function markUserAsVideoWinner(
+export const markUserAsVideoWinner = logged("winner.set", async function markUserAsVideoWinner(
   eventId: string,
   videoId: string,
   userIdOrUsername: string,
@@ -2870,14 +2871,14 @@ export async function markUserAsVideoWinner(
   await setVideoRoles(eventId, videoId, userId, rolesToSet);
 
   return { success: true };
-}
+});
 
 /**
  * Mark a user as winner of a section (for event editors)
  * Requires event editor permissions
  * Accepts either userId or username - if userId is not provided, looks up by username
  */
-export async function markUserAsSectionWinner(
+export const markUserAsSectionWinner = logged("winner.set", async function markUserAsSectionWinner(
   eventId: string,
   sectionId: string,
   userIdOrUsername: string,
@@ -2934,13 +2935,13 @@ export async function markUserAsSectionWinner(
   }
 
   return { success: true };
-}
+});
 
 /**
  * Remove winner tag from a video (for event editors)
  * Requires event editor permissions
  */
-export async function removeVideoWinnerTag(
+export const removeVideoWinnerTag = logged("winner.remove", async function removeVideoWinnerTag(
   eventId: string,
   videoId: string,
   userId: string
@@ -2976,13 +2977,13 @@ export async function removeVideoWinnerTag(
   await setVideoRoles(eventId, videoId, userId, existingRoles);
 
   return { success: true };
-}
+});
 
 /**
  * Remove winner tag from a section (for event editors)
  * Requires event editor permissions
  */
-export async function removeSectionWinnerTag(
+export const removeSectionWinnerTag = logged("winner.remove", async function removeSectionWinnerTag(
   eventId: string,
   sectionId: string
 ): Promise<{ success: true }> {
@@ -3005,7 +3006,7 @@ export async function removeSectionWinnerTag(
   await setSectionWinner(eventId, sectionId, null);
 
   return { success: true };
-}
+});
 
 // ============================================================================
 // Multi-user tagging helpers (verified users can tag anyone)
@@ -3025,7 +3026,7 @@ async function isUserClaimed(userId: string): Promise<boolean> {
   return user.claimed !== false;
 }
 
-export async function tagUsersWithRole(
+export const tagUsersWithRole = logged("tag.users", async function tagUsersWithRole(
   eventId: string,
   userIds: string[],
   role: string
@@ -3072,9 +3073,9 @@ export async function tagUsersWithRole(
 
   await revalidateProfilesForUserIds(uniqueUserIds);
   return { success: failed.length === 0, tagged, failed };
-}
+});
 
-export async function tagUsersInVideo(
+export const tagUsersInVideo = logged("tag.users", async function tagUsersInVideo(
   eventId: string,
   videoId: string,
   userIds: string[],
@@ -3174,9 +3175,9 @@ export async function tagUsersInVideo(
   }
 
   return { success: failed.length === 0, tagged, failed };
-}
+});
 
-export async function tagUsersInSection(
+export const tagUsersInSection = logged("tag.users", async function tagUsersInSection(
   eventId: string,
   sectionId: string,
   userIds: string[],
@@ -3245,7 +3246,7 @@ export async function tagUsersInSection(
   }
 
   return { success: failed.length === 0, tagged, failed };
-}
+});
 
 /**
  * Get pending tagging request for a user in a video

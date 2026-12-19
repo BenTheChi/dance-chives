@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/primsa";
 import {
@@ -131,7 +132,7 @@ function buildIgDedupeWhere(
   return { OR: whereClauses };
 }
 
-export async function submitHomepageSubmission(
+export const submitHomepageSubmission = logged("submission.create", async function submitHomepageSubmission(
   _prevState: SubmissionFormState,
   formData: FormData
 ): Promise<SubmissionFormState> {
@@ -228,4 +229,4 @@ export async function submitHomepageSubmission(
       message: "Something went wrong. Please try again.",
     };
   }
-}
+});

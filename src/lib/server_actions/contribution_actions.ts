@@ -22,6 +22,7 @@
  * Postgres.
  */
 
+import { logged } from "@/lib/action-log/logged";
 import { auth } from "@/auth";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/primsa";
@@ -187,7 +188,7 @@ async function flagPublicCorrection(eventId: string): Promise<void> {
  * on an unresolvable id, which is the correct outcome here — better a rejected
  * correction than a broken city page.
  */
-export async function applyCityCorrection(
+export const applyCityCorrection = logged("correction.city", async function applyCityCorrection(
   eventId: string,
   city: City,
   evidence?: string,
@@ -236,7 +237,7 @@ export async function applyCityCorrection(
         error instanceof Error ? error.message : "Failed to apply correction",
     };
   }
-}
+});
 
 /**
  * Correct when an event happened.
@@ -246,7 +247,7 @@ export async function applyCityCorrection(
  * silently upgrading it would destroy the one signal that says which events
  * still need a date. An honest "month" is worth more than a confident lie.
  */
-export async function applyDateCorrection(
+export const applyDateCorrection = logged("correction.date", async function applyDateCorrection(
   eventId: string,
   dateMmddyyyy: string,
   precision: DatePrecision,
@@ -312,7 +313,7 @@ export async function applyDateCorrection(
         error instanceof Error ? error.message : "Failed to apply correction",
     };
   }
-}
+});
 
 /**
  * Correct which styles an event featured.
@@ -322,7 +323,7 @@ export async function applyDateCorrection(
  * else recognises — the registry is the authority, and adding a style is a
  * migration, not a side effect of a member's correction.
  */
-export async function applyStyleCorrection(
+export const applyStyleCorrection = logged("correction.styles", async function applyStyleCorrection(
   eventId: string,
   styles: string[],
   evidence?: string,
@@ -360,12 +361,12 @@ export async function applyStyleCorrection(
         error instanceof Error ? error.message : "Failed to apply correction",
     };
   }
-}
+});
 
 /**
  * Correct an event's title.
  */
-export async function applyTitleCorrection(
+export const applyTitleCorrection = logged("correction.title", async function applyTitleCorrection(
   eventId: string,
   title: string,
   evidence?: string,
@@ -406,13 +407,13 @@ export async function applyTitleCorrection(
         error instanceof Error ? error.message : "Failed to apply correction",
     };
   }
-}
+});
 
 /**
  * Correct an event's series — the edition-agnostic name ("Freestyle Session"
  * for "Freestyle Session Vol. 12").
  */
-export async function applySeriesCorrection(
+export const applySeriesCorrection = logged("correction.series", async function applySeriesCorrection(
   eventId: string,
   series: string,
   evidence?: string,
@@ -450,7 +451,7 @@ export async function applySeriesCorrection(
         error instanceof Error ? error.message : "Failed to apply correction",
     };
   }
-}
+});
 
 /**
  * Undo a contribution, restoring the exact prior state.
@@ -463,7 +464,7 @@ export async function applySeriesCorrection(
  * an entry: you can always see both that a claim was made and that it was
  * undone.
  */
-export async function revertContribution(
+export const revertContribution = logged("correction.revert", async function revertContribution(
   contributionId: string,
 ): Promise<ContributionResult> {
   const member = await requireMember();
@@ -575,7 +576,7 @@ export async function revertContribution(
         error instanceof Error ? error.message : "Failed to revert contribution",
     };
   }
-}
+});
 
 /**
  * Recent contributions for the moderation view, newest first.

@@ -1,4 +1,5 @@
 "use server";
+import { logged } from "@/lib/action-log/logged";
 import { auth } from "@/auth";
 import { revalidatePath, revalidateTag } from "next/cache";
 import sharp from "sharp";
@@ -256,7 +257,7 @@ interface response {
   event: Event | null;
 }
 
-export async function addEvent(props: addEventProps): Promise<response> {
+export const addEvent = logged("event.create", async function addEvent(props: addEventProps): Promise<response> {
   const session = await auth();
 
   if (!session) {
@@ -846,9 +847,9 @@ export async function addEvent(props: addEventProps): Promise<response> {
       event: null,
     };
   }
-}
+});
 
-export async function editEvent(
+export const editEvent = logged("event.edit", async function editEvent(
   eventId: string,
   editedEvent: addEventProps,
 ): Promise<response> {
@@ -1607,7 +1608,7 @@ export async function editEvent(
       event: null,
     };
   }
-}
+});
 
 function aggregateEventStylesForCard(
   eventDetails: EventDetails,
@@ -1988,7 +1989,7 @@ export async function getEvent(eventId: string): Promise<response> {
   }
 }
 
-export async function toggleSaveEvent(
+export const toggleSaveEvent = logged("event.save", async function toggleSaveEvent(
   eventId: string,
 ): Promise<
   { status: number; saved: boolean } | { status: number; error: string }
@@ -2024,7 +2025,7 @@ export async function toggleSaveEvent(
       status: 500,
     };
   }
-}
+});
 
 export async function getSavedEventIds(): Promise<
   { status: number; eventIds: string[] } | { status: number; error: string }
@@ -2172,7 +2173,7 @@ export async function getEventAuthData(eventId: string): Promise<{
   }
 }
 
-export async function updateEventTeamMembers(
+export const updateEventTeamMembers = logged("event.team", async function updateEventTeamMembers(
   eventId: string,
   teamMembers: UserSearchItem[],
 ): Promise<{ status: number; error?: string }> {
@@ -2276,9 +2277,9 @@ export async function updateEventTeamMembers(
       status: 500,
     };
   }
-}
+});
 
-export async function updateEventCreator(
+export const updateEventCreator = logged("event.creator", async function updateEventCreator(
   eventId: string,
   newCreator: UserSearchItem | null,
   addOldCreatorAsTeamMember: boolean = false,
@@ -2486,9 +2487,9 @@ export async function updateEventCreator(
       status: 500,
     };
   }
-}
+});
 
-export async function updateEventStatus(
+export const updateEventStatus = logged("event.status", async function updateEventStatus(
   eventId: string,
   status: "hidden" | "visible",
 ): Promise<{ status: number } | { status: number; error: string }> {
@@ -2571,4 +2572,4 @@ export async function updateEventStatus(
       status: 500,
     };
   }
-}
+});

@@ -2,7 +2,9 @@ import NextAuth, { type DefaultSession } from "next-auth";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import type { Adapter } from "next-auth/adapters";
 import { prisma } from "./lib/primsa";
+import { runAction } from "./lib/action-log/action";
 
 declare module "next-auth" {
   interface Session {
@@ -38,8 +40,27 @@ declare module "next-auth" {
   }
 }
 
+/**
+ * The login library creates and links accounts by itself, with nobody signed in
+ * yet, so its writes are labelled here rather than at a server action.
+ */
+function loggedAdapter(adapter: Adapter): Adapter {
+  return Object.fromEntries(
+    Object.entries(adapter).map(([name, method]) => [
+      name,
+      typeof method === "function"
+        ? (...args: unknown[]) =>
+            runAction(
+              { source: "system/login", action: `login.${name}` },
+              async () => (method as (...a: unknown[]) => unknown)(...args),
+            )
+        : method,
+    ]),
+  ) as Adapter;
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: PrismaAdapter(prisma),
+  adapter: loggedAdapter(PrismaAdapter(prisma)),
   providers: [
     Google,
     // Magic link credentials provider (used internally after token verification)

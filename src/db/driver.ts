@@ -1,4 +1,5 @@
 import neo4j from "neo4j-driver";
+import { withGraphLog } from "@/lib/action-log/neo4j";
 
 const appEnv = process.env.APP_ENV || process.env.NODE_ENV || "development";
 
@@ -107,10 +108,10 @@ if (finalUriHasEncryption) {
   driverConfig.trust = "TRUST_ALL_CERTIFICATES";
 }
 
-const driver = neo4j.driver(
-  uri,
-  neo4j.auth.basic(username, password),
-  driverConfig
+// Every graph write on the site leaves through this driver, so this is where
+// the action log listens.
+const driver = withGraphLog(
+  neo4j.driver(uri, neo4j.auth.basic(username, password), driverConfig)
 );
 
 export default driver;

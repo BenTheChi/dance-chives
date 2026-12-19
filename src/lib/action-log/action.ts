@@ -14,8 +14,12 @@ import { randomUUID } from "node:crypto";
 import { netChanges, type Row, type Touch } from "./net-changes";
 
 export interface ActionInfo {
-  /** Who, then the step: "user/<id>", "system/login". */
-  source: string;
+  /**
+   * Who, then the step: "user/<id>", "system/login". A function is only called
+   * if something changed, so finding out who it was costs a read-only request
+   * nothing.
+   */
+  source: string | (() => Promise<string>);
   /** What is being done: "event.edit". */
   action: string;
   evidence?: string | null;
@@ -41,6 +45,8 @@ export type EntryWriter = (entries: LogEntry[]) => Promise<void>;
 interface OpenAction extends ActionInfo {
   touches: Map<string, Touch>;
   unaccounted: { store: Touch["store"]; detail: string }[];
+  /** Per-database working state, given a last word when the action ends. */
+  states: Map<string, { finish: () => Promise<void> }>;
 }
 
 export const UNLABELLED: ActionInfo = {
@@ -92,7 +98,7 @@ export async function runAction<T>(
 ): Promise<T> {
   if (storage.getStore()) return work();
 
-  const open: OpenAction = { ...info, touches: new Map(), unaccounted: [] };
+  const open: OpenAction = { ...info, touches: new Map(), unaccounted: [], states: new Map() };
   try {
     // Awaited inside the context: a Prisma query does not start until it is
     // awaited, so returning it unawaited would run it unlabelled.
@@ -128,6 +134,24 @@ export async function recordUnaccounted(
   open.unaccounted.push({ store, detail });
 }
 
+export function hasOpenAction(): boolean {
+  return storage.getStore() !== undefined;
+}
+
+/** State a database hook keeps for the length of the current action. */
+export function actionState<T extends { finish: () => Promise<void> }>(
+  name: string,
+  create: () => T,
+): T {
+  const open = storage.getStore();
+  if (!open) throw new Error("[action-log] no open action");
+  const existing = open.states.get(name) as T | undefined;
+  if (existing) return existing;
+  const made = create();
+  open.states.set(name, made);
+  return made;
+}
+
 /** Called before a write runs, so strict mode stops it instead of regretting it. */
 export function assertLabelled(what: string): void {
   if (isStrict() && !storage.getStore()) {
@@ -135,11 +159,33 @@ export function assertLabelled(what: string): void {
   }
 }
 
+/** An entry with an unknown author beats no entry. */
+async function whoDidIt({ source }: ActionInfo): Promise<string> {
+  if (typeof source === "string") return source;
+  try {
+    return await source();
+  } catch (error) {
+    console.error("[action-log] could not tell who made a change", error);
+    return "system/unknown";
+  }
+}
+
 async function flush(open: OpenAction): Promise<void> {
+  for (const [name, { finish }] of open.states) {
+    try {
+      await storage.run(open, async () => await finish());
+    } catch (error) {
+      console.error(`[action-log] could not read ${name} after a write`, error);
+      open.unaccounted.push({
+        store: name as Touch["store"],
+        detail: 'no "after": the changes in this action were not read back',
+      });
+    }
+  }
   try {
     const common = {
       actionId: randomUUID(),
-      source: open.source,
+      source: "",
       action: open.action,
       evidence: open.evidence ?? null,
     };
@@ -161,7 +207,9 @@ async function flush(open: OpenAction): Promise<void> {
         after: null,
       })),
     ];
-    if (entries.length > 0 && state.writer) await state.writer(entries);
+    if (entries.length === 0 || !state.writer) return;
+    const source = await whoDidIt(open);
+    await state.writer(entries.map((entry) => ({ ...entry, source })));
   } catch (error) {
     console.error(`[action-log] lost the entries for ${open.action}`, error);
   }

@@ -1,3 +1,4 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { deleteEvent, getEventImages, getEvent } from "@/db/queries/event";
 import { auth } from "@/auth";
@@ -13,7 +14,7 @@ import {
   revalidateCalendarForSlugs,
 } from "@/lib/server_actions/calendar_revalidation";
 
-export async function DELETE(request: NextRequest) {
+export const DELETE = logged("event.delete", async function DELETE(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
@@ -111,7 +112,7 @@ export async function DELETE(request: NextRequest) {
       { status: 500 },
     );
   }
-}
+});
 
 export async function GET(request: NextRequest) {
   const session = await auth();

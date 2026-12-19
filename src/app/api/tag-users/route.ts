@@ -1,3 +1,4 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import {
   tagUsersWithRole,
@@ -5,7 +6,7 @@ import {
   tagUsersInSection,
 } from "@/lib/server_actions/request_actions";
 
-export async function POST(req: NextRequest) {
+export const POST = logged("tag.users", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { eventId, videoId, sectionId, role, userIds } = body || {};
@@ -34,6 +35,6 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
-}
+});
 
 

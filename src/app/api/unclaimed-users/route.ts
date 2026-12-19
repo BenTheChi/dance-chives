@@ -1,7 +1,8 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { createUnclaimedUser } from "@/lib/server_actions/auth_actions";
 
-export async function POST(req: NextRequest) {
+export const POST = logged("user.create-unclaimed", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const displayName = body?.displayName;
@@ -22,6 +23,6 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
-}
+});
 
 

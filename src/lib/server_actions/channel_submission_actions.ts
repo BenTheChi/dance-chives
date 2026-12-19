@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/primsa";
 import {
@@ -282,7 +283,7 @@ async function recordSubmission(
  * human act. Membership was a second, redundant gate, and the members-only
  * version of this form produced zero submissions while it was live.
  */
-export async function submitChannel(
+export const submitChannel = logged("channel.submit", async function submitChannel(
   _previous: ChannelSubmissionFormState,
   formData: FormData,
 ): Promise<ChannelSubmissionFormState> {
@@ -335,7 +336,7 @@ export async function submitChannel(
       alreadyArchived: false,
     },
   };
-}
+});
 
 /**
  * Lines accepted in one bulk paste.
@@ -363,7 +364,7 @@ const MAX_BULK_LINES = 50;
  * Every line goes through the same recordSubmission as a single submission, so
  * the two paths cannot dedupe differently.
  */
-export async function submitChannels(
+export const submitChannels = logged("channel.submit", async function submitChannels(
   _previous: ChannelSubmissionFormState,
   formData: FormData,
 ): Promise<ChannelSubmissionFormState> {
@@ -469,4 +470,4 @@ export async function submitChannels(
     status: "success",
     message: `Thank you — ${parts.join(", ")}.`,
   };
-}
+});

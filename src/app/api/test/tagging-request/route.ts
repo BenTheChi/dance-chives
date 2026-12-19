@@ -1,3 +1,4 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/primsa";
@@ -159,7 +160,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = logged("test.tagging-request", async function POST(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -221,4 +222,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+});

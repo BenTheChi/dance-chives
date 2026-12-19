@@ -1,5 +1,6 @@
 "use server";
 
+import { logged } from "@/lib/action-log/logged";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/primsa";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
@@ -73,7 +74,7 @@ export async function getPendingAccountClaimRequestByUsername(
   return request;
 }
 
-export async function createAccountClaimRequest(
+export const createAccountClaimRequest = logged("claim.request", async function createAccountClaimRequest(
   targetUserId: string,
   instagramHandle: string,
   tagCount: number,
@@ -107,9 +108,9 @@ export async function createAccountClaimRequest(
   await revalidateProfileForUser(targetUserId);
 
   return { success: true, request, isExisting: false };
-}
+});
 
-export async function cancelAccountClaimRequest(requestId: string) {
+export const cancelAccountClaimRequest = logged("claim.cancel", async function cancelAccountClaimRequest(requestId: string) {
   const senderId = await requireAuthId();
   const request = await prisma.accountClaimRequest.findUnique({
     where: { id: requestId },
@@ -126,9 +127,9 @@ export async function cancelAccountClaimRequest(requestId: string) {
   });
   await revalidateProfileForUser(request.targetUserId);
   return { success: true };
-}
+});
 
-export async function approveAccountClaimRequest(
+export const approveAccountClaimRequest = logged("claim.approve", async function approveAccountClaimRequest(
   requestId: string,
   message?: string
 ) {
@@ -186,9 +187,9 @@ export async function approveAccountClaimRequest(
   });
 
   return { success: true };
-}
+});
 
-export async function denyAccountClaimRequest(
+export const denyAccountClaimRequest = logged("claim.deny", async function denyAccountClaimRequest(
   requestId: string,
   message?: string
 ) {
@@ -234,4 +235,4 @@ export async function denyAccountClaimRequest(
   });
 
   return { success: true };
-}
+});

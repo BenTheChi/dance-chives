@@ -1,3 +1,4 @@
+import { logged } from "@/lib/action-log/logged";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import {
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST - Add a team member to an event
-export async function POST(request: NextRequest) {
+export const POST = logged("event.team", async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -116,10 +117,10 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+});
 
 // DELETE - Remove a team member from an event
-export async function DELETE(request: NextRequest) {
+export const DELETE = logged("event.team", async function DELETE(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -186,4 +187,4 @@ export async function DELETE(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+});
