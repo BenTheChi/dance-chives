@@ -84,7 +84,8 @@ export function StyleMultiSelect({
           />
         ))}
       </div>
-      <Popover open={open} onOpenChange={setOpen}>
+      {/* modal: inside a dialog, the list can't be scrolled otherwise */}
+      <Popover modal open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
             variant="outline"
