@@ -40,8 +40,9 @@ import {
 import type { Row } from "./net-changes";
 import { redact } from "./resources";
 
+/** Whole words only: nearly every read mentions `createdAt`. */
 const WRITE =
-  /\b(CREATE|MERGE|SET|DELETE|REMOVE|apoc\.(create|merge|refactor|periodic|cypher)\b)/i;
+  /\b(CREATE|MERGE|SET|DELETE|REMOVE|apoc\.(create|merge|refactor|periodic|cypher))\b/i;
 
 /** How each kind of node is identified. */
 const KEY_BY_LABEL: Readonly<Record<string, "id" | "code" | "name">> = {
@@ -452,7 +453,7 @@ async function loggedRun(
   return result;
 }
 
-function isWrite(query: unknown): query is string {
+export function isWrite(query: unknown): query is string {
   return typeof query === "string" && WRITE.test(query);
 }
 
