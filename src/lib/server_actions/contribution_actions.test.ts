@@ -13,6 +13,7 @@ const mockPrisma = {
   eventCard: { update: jest.fn(), findUnique: jest.fn() },
   eventDate: { deleteMany: jest.fn() },
   $executeRaw: jest.fn(),
+  $queryRaw: jest.fn().mockResolvedValue([]),
 };
 
 const mockAuth = jest.fn();

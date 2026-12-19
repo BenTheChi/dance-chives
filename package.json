@@ -47,7 +47,8 @@
     "styles:generate": "dotenv -e .env.production -- tsx scripts/generate-styles.ts",
     "styles:check": "tsx scripts/generate-styles.ts --check",
     "prebuild": "npm run styles:check",
-    "test": "jest"
+    "test": "jest",
+    "test:action-log": "bash scripts/test-action-log.sh"
   },
   "dependencies": {
     "@auth/neo4j-adapter": "^2.8.0",

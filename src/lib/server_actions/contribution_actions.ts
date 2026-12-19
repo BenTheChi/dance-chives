@@ -25,6 +25,7 @@
 import { auth } from "@/auth";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/primsa";
+import { rawWrite } from "@/lib/action-log/postgres";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
 import { resolveAndUpsertCityForWrite } from "@/db/queries/city";
@@ -154,11 +155,21 @@ async function recordContribution(input: {
  */
 async function flagPublicCorrection(eventId: string): Promise<void> {
   try {
-    await prisma.$executeRaw`
-      UPDATE channel_discovery_proposed_event
-      SET has_public_corrections = true
-      WHERE neo4j_event_id = ${eventId}
-    `;
+    await rawWrite(
+      {
+        resource: "channel_discovery_proposed_event",
+        read: () => prisma.$queryRaw<Record<string, unknown>[]>`
+          SELECT id, has_public_corrections
+          FROM channel_discovery_proposed_event
+          WHERE neo4j_event_id = ${eventId}
+        `,
+      },
+      async () => prisma.$executeRaw`
+        UPDATE channel_discovery_proposed_event
+        SET has_public_corrections = true
+        WHERE neo4j_event_id = ${eventId}
+      `,
+    );
   } catch (error) {
     console.error(
       `[contribution] could not flag PE for event ${eventId}; the correction was applied but the manager may overwrite it`,

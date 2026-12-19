@@ -635,3 +635,31 @@ model Contribution {
   @@index([status])
   @@map("contributions")
 }
+
+/// Action-log entries waiting for the manager box to collect them.
+///
+/// The box copies rows home and deletes the ones it confirmed, so this table
+/// should normally be near empty. See `src/lib/action-log`.
+model ActionLogOutbox {
+  id         String   @id
+  actionId   String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  /// Who, then the step: "user/<id>", "system/login".
+  source     String
+  /// What was being done: "event.edit".
+  action     String
+  /// postgres | neo4j
+  store      String
+  resource   String
+  resourceId String
+  /// create | update | delete | unaccounted
+  operation  String
+  /// { field: { old, new } }
+  changes    Json
+  before     Json?
+  after      Json?
+  evidence   String?
+
+  @@index([createdAt])
+  @@map("action_log_outbox")
+}

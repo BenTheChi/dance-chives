@@ -1,3 +1,4 @@
+import { rawWrite } from "@/lib/action-log/postgres";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/primsa";
 import { City } from "@/types/city";
@@ -227,7 +228,12 @@ export async function upsertCityInPostgres(
     }
   }
 
-  const rows = await executor.$queryRaw<CityRow[]>`
+  const rows = await rawWrite(
+    {
+      resource: "City",
+      read: () => prisma.city.findMany({ where: { id: canonical.id } }),
+    },
+    async () => executor.$queryRaw<CityRow[]>`
     INSERT INTO "cities" (
       "id",
       "slug",
@@ -274,7 +280,8 @@ export async function upsertCityInPostgres(
       "timezone",
       "latitude",
       "longitude"
-  `;
+  `,
+  );
 
   if (rows.length === 0) {
     throw new Error(`Failed to upsert city: ${canonical.id}`);
