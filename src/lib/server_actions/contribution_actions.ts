@@ -28,11 +28,16 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/primsa";
 import { rawWrite } from "@/lib/action-log/postgres";
 import { AUTH_LEVELS } from "@/lib/utils/auth-constants";
+import { getCountry } from "@/lib/utils/countries";
+import { hasCityGap } from "@/lib/utils/event-gaps";
+import { isSentinelCityId } from "@/lib/utils/city-display";
 import { normalizeStyleNames } from "@/lib/utils/style-utils";
 import { zonedStartOfDayToUtc } from "@/lib/utils/timezone-utils";
 import { resolveAndUpsertCityForWrite } from "@/db/queries/city";
 import {
+  getEventPlaceholderCityId,
   setEventCityInGraph,
+  setEventCountryOnlyInGraph,
   setEventTitleInGraph,
   setEventSeriesInGraph,
   setEventDateInGraph,
@@ -46,6 +51,7 @@ import { City } from "@/types/city";
 
 export type ContributionField =
   | "city"
+  | "country"
   | "date"
   | "styles"
   | "title"
@@ -58,6 +64,17 @@ export type DatePrecision = "day" | "month" | "year";
 export type ContributionResult =
   | { status: 200; contributionId: string }
   | { status: number; error: string };
+
+/** Everything the card says about where an event was. */
+const LOCATION_FIELDS = {
+  cityId: true,
+  cityName: true,
+  region: true,
+  countryCode: true,
+  eventTimezone: true,
+} as const;
+
+type CardLocation = Record<keyof typeof LOCATION_FIELDS, string | null>;
 
 const CONTRIBUTION_STATUS_APPLIED = "applied";
 const CONTRIBUTION_STATUS_REVERTED = "reverted";
@@ -200,6 +217,13 @@ export const applyCityCorrection = logged("correction.city", async function appl
   try {
     const canonicalCity = await resolveAndUpsertCityForWrite(city);
 
+    // The whole prior location, not just the city: an event can know its
+    // country without a city, and undoing this has to bring that back.
+    const oldLocation = await prisma.eventCard.findUnique({
+      where: { eventId },
+      select: LOCATION_FIELDS,
+    });
+
     // Neo4j first — abort before Postgres if it fails.
     const oldCity = await setEventCityInGraph(eventId, canonicalCity);
 
@@ -218,7 +242,11 @@ export const applyCityCorrection = logged("correction.city", async function appl
     const contributionId = await recordContribution({
       eventId,
       field: "city",
-      oldValue: oldCity,
+      oldValue: {
+        id: oldCity?.id ?? null,
+        name: oldCity?.name ?? oldLocation?.cityName ?? "Unknown",
+        location: oldLocation,
+      },
       newValue: { id: canonicalCity.id, name: canonicalCity.name },
       evidence,
       userId: member.userId,
@@ -232,6 +260,121 @@ export const applyCityCorrection = logged("correction.city", async function appl
     return { status: 200, contributionId };
   } catch (error) {
     console.error("[contribution] city correction failed", error);
+    return {
+      status: 500,
+      error:
+        error instanceof Error ? error.message : "Failed to apply correction",
+    };
+  }
+});
+
+/**
+ * Undo a city correction on an event that had no real city before it.
+ *
+ * Goes around the city resolver, which rightly refuses to file an event under
+ * a placeholder, and puts back the country the event had without one.
+ */
+async function removeCity(
+  eventId: string,
+  placeholderCityId: string | null,
+  location: CardLocation,
+  userId: string,
+): Promise<ContributionResult> {
+  const current = await prisma.eventCard.findUnique({
+    where: { eventId },
+    select: LOCATION_FIELDS,
+  });
+  const oldCity = await setEventCountryOnlyInGraph(
+    eventId,
+    placeholderCityId,
+    location.countryCode,
+  );
+  await prisma.eventCard.update({ where: { eventId }, data: location });
+
+  const contributionId = await recordContribution({
+    eventId,
+    field: "city",
+    oldValue: {
+      id: oldCity?.id ?? null,
+      name: oldCity?.name ?? current?.cityName ?? "Unknown",
+      location: current,
+    },
+    newValue: { id: placeholderCityId, name: location.cityName ?? "Unknown" },
+    userId,
+  });
+  await revalidateEventSurfaces(eventId, [
+    oldCity ? getCitySlug(oldCity as City) : null,
+  ]);
+  return { status: 200, contributionId };
+}
+
+/**
+ * Set or clear the country of an event with no known city.
+ *
+ * An event with a city takes its country from the city, so the two can never
+ * disagree; asking to change one there is refused.
+ */
+async function writeCountry(
+  eventId: string,
+  countryCode: string | null,
+  userId: string,
+  evidence?: string,
+): Promise<ContributionResult> {
+  const card = await prisma.eventCard.findUnique({
+    where: { eventId },
+    select: { cityId: true, cityName: true, countryCode: true },
+  });
+  if (!card) return { status: 404, error: "Event not found" };
+  if (!hasCityGap(card.cityId, card.cityName)) {
+    return {
+      status: 409,
+      error: "This event's country comes from its city. Change the city instead",
+    };
+  }
+
+  const country = getCountry(countryCode);
+  const prior = getCountry(card.countryCode);
+
+  await setEventCountryOnlyInGraph(
+    eventId,
+    await getEventPlaceholderCityId(eventId),
+    country?.code ?? null,
+  );
+  await prisma.eventCard.update({
+    where: { eventId },
+    data: { countryCode: country?.code ?? null },
+  });
+
+  const contributionId = await recordContribution({
+    eventId,
+    field: "country",
+    oldValue: { code: prior?.code ?? null, name: prior?.name ?? "Unknown" },
+    newValue: { code: country?.code ?? null, name: country?.name ?? "Unknown" },
+    evidence,
+    userId,
+  });
+  await revalidateEventSurfaces(eventId);
+  return { status: 200, contributionId };
+}
+
+/**
+ * Say which country an event was in, when nobody knows the city.
+ */
+export const applyCountryCorrection = logged("correction.country", async function applyCountryCorrection(
+  eventId: string,
+  countryCode: string,
+  evidence?: string,
+): Promise<ContributionResult> {
+  const member = await requireMember();
+  if (!member.ok) return { status: 401, error: member.error };
+  if (!getCountry(countryCode)) {
+    return { status: 400, error: "Unknown country" };
+  }
+
+  try {
+    return await writeCountry(eventId, countryCode, member.userId, evidence);
+  } catch (error) {
+    console.error("[contribution] country correction failed", error);
     return {
       status: 500,
       error:
@@ -518,7 +661,38 @@ export const revertContribution = logged("correction.revert", async function rev
 
     switch (original.field) {
       case "city": {
-        const prior = oldValue as { id?: string; name?: string } | null;
+        const prior = oldValue as {
+          id?: string | null;
+          name?: string;
+          location?: CardLocation | null;
+        } | null;
+        if (prior && (!prior.id || isSentinelCityId(prior.id))) {
+          let location = prior.location;
+          if (!location && prior.id) {
+            // Recorded before the location was kept. The country was not
+            // noted, so leave the one the event has now.
+            const card = await prisma.eventCard.findUnique({
+              where: { eventId },
+              select: { countryCode: true },
+            });
+            location = {
+              cityId: prior.id,
+              cityName: prior.name ?? null,
+              region: null,
+              countryCode: card?.countryCode ?? null,
+              eventTimezone: "UTC",
+            };
+          }
+          if (location) {
+            result = await removeCity(
+              eventId,
+              prior.id ?? null,
+              location,
+              member.userId,
+            );
+            break;
+          }
+        }
         if (!prior?.id) {
           return {
             status: 422,
@@ -537,6 +711,11 @@ export const revertContribution = logged("correction.revert", async function rev
           };
         }
         result = await applyCityCorrection(eventId, city as City);
+        break;
+      }
+      case "country": {
+        const prior = oldValue as { code?: string | null } | null;
+        result = await writeCountry(eventId, prior?.code ?? null, member.userId);
         break;
       }
       case "styles": {

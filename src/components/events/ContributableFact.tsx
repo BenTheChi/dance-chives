@@ -28,7 +28,7 @@ import type { DatePrecision } from "@/lib/utils/event-gaps";
 
 interface ContributableFactProps {
   eventId: string;
-  kind: "city" | "date" | "styles";
+  kind: "city" | "country" | "date" | "styles";
   /** Whether the fact is missing (or, for dates, imprecise). */
   isGap: boolean;
   canContribute: boolean;
@@ -45,6 +45,7 @@ interface ContributableFactProps {
 
 const ACTION_LABELS = {
   city: "Add the city",
+  country: "Change the country",
   date: "Add the exact date",
   styles: "Add the styles",
 } as const;

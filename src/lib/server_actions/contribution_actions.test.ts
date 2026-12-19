@@ -20,6 +20,8 @@ const mockAuth = jest.fn();
 
 const mockGraph = {
   setEventCityInGraph: jest.fn(),
+  setEventCountryOnlyInGraph: jest.fn(),
+  getEventPlaceholderCityId: jest.fn(),
   setEventTitleInGraph: jest.fn(),
   setEventSeriesInGraph: jest.fn(),
   setEventDateInGraph: jest.fn(),
@@ -38,6 +40,10 @@ jest.mock("@/lib/primsa", () => ({
 }));
 jest.mock("@/db/queries/event", () => ({
   setEventCityInGraph: (...a: unknown[]) => mockGraph.setEventCityInGraph(...a),
+  setEventCountryOnlyInGraph: (...a: unknown[]) =>
+    mockGraph.setEventCountryOnlyInGraph(...a),
+  getEventPlaceholderCityId: (...a: unknown[]) =>
+    mockGraph.getEventPlaceholderCityId(...a),
   setEventTitleInGraph: (...a: unknown[]) =>
     mockGraph.setEventTitleInGraph(...a),
   setEventSeriesInGraph: (...a: unknown[]) =>
@@ -61,6 +67,7 @@ jest.mock("@/lib/server_actions/calendar_revalidation", () => ({
 
 import {
   applyCityCorrection,
+  applyCountryCorrection,
   applyDateCorrection,
   applyStyleCorrection,
   applyTitleCorrection,
@@ -107,6 +114,7 @@ describe("authentication", () => {
   // the UI is not what keeps anonymous writes out.
   it.each([
     ["city", () => applyCityCorrection("e1", OSAKA)],
+    ["country", () => applyCountryCorrection("e1", "JP")],
     ["title", () => applyTitleCorrection("e1", "New")],
     ["styles", () => applyStyleCorrection("e1", ["Breaking"])],
     ["date", () => applyDateCorrection("e1", "05/04/2019", "day")],
@@ -239,6 +247,29 @@ describe("city corrections", () => {
 
     expect(result.status).toBe(500);
     expect(mockGraph.setEventCityInGraph).not.toHaveBeenCalled();
+  });
+});
+
+describe("country corrections", () => {
+  it("refuses when the event has a city, which decides the country", async () => {
+    signedInAs("u1");
+    mockPrisma.eventCard.findUnique.mockResolvedValue({
+      cityId: "ChIJ_osaka",
+      cityName: "Osaka",
+      countryCode: "JP",
+    });
+
+    const result = await applyCountryCorrection("e1", "FR");
+
+    expect(result.status).toBe(409);
+    expect(mockGraph.setEventCountryOnlyInGraph).not.toHaveBeenCalled();
+    expect(mockPrisma.eventCard.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a country it does not know", async () => {
+    signedInAs("u1");
+    expect((await applyCountryCorrection("e1", "ZZ")).status).toBe(400);
+    expect(mockPrisma.eventCard.update).not.toHaveBeenCalled();
   });
 });
 

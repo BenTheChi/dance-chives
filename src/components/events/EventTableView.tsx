@@ -44,7 +44,7 @@ const COLUMNS: Array<{
   { label: "Event", width: "w-[300px]", field: "title" },
   { label: "Date", width: "w-[130px]", field: "date" },
   { label: "City", width: "w-[180px]", field: "city" },
-  { label: "Country", width: "w-[105px]", field: "country" },
+  { label: "Country", width: "w-[130px]", field: "country" },
   { label: "Styles", width: "w-[210px]", hideBelow: "lg" },
   { label: "Videos", width: "w-[90px]", field: "videoCount", align: "right" },
   {
@@ -98,7 +98,7 @@ export function EventTableView({
   // reach the row too: React passes them up from a portal to its parent.
   const gap = (
     event: TEventCard,
-    kind: "city" | "date" | "styles",
+    kind: "city" | "country" | "date" | "styles",
     gapLabel: string,
   ) => (
     <span onClick={(e) => e.stopPropagation()}>
@@ -299,6 +299,8 @@ export function EventTableView({
                   <td className={cellClassName}>
                     {event.countryCode ? (
                       <CountryFlag code={event.countryCode} />
+                    ) : cityGap ? (
+                      gap(event, "country", "Add country")
                     ) : (
                       "-"
                     )}

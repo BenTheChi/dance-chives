@@ -62,3 +62,15 @@ it("shows the country whether or not the city is known", () => {
   expect(screen.getByAltText("Japan")).toBeInTheDocument();
   expect(screen.getAllByRole("img", { name: /Vietnam|Japan/ })).toHaveLength(2);
 });
+
+it("offers to add a country only while there is no city to take it from", () => {
+  render(
+    <EventTableView
+      events={[
+        event({ countryCode: undefined }),
+        event({ id: "e2", city: "Online", cityId: "online", countryCode: undefined }),
+      ]}
+    />,
+  );
+  expect(screen.getAllByRole("button", { name: "Add country" })).toHaveLength(1);
+});

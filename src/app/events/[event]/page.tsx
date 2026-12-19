@@ -371,6 +371,10 @@ export default async function EventPage({ params }: PageProps) {
       thumbnailVideoSrc: true,
     },
   });
+  const cityGap = hasCityGap(
+    eventCard?.cityId,
+    event.eventDetails.city.name
+  );
   const countryName = getCountryName(eventCard?.countryCode);
   const datePrecision = (eventCard?.datePrecision ??
     "day") as "day" | "month" | "year";
@@ -546,10 +550,7 @@ export default async function EventPage({ params }: PageProps) {
                       <ContributableFact
                         eventId={event.id}
                         kind="city"
-                        isGap={hasCityGap(
-                          eventCard?.cityId,
-                          event.eventDetails.city.name
-                        )}
+                        isGap={cityGap}
                         canContribute={canContribute}
                         gapLabel="Add city"
                         gapSize="md"
@@ -559,11 +560,25 @@ export default async function EventPage({ params }: PageProps) {
                         </h2>
                       </ContributableFact>
 
-                      {countryName && (
-                        <span className="inline-flex items-center gap-2 font-bold">
-                          <CountryFlag code={eventCard?.countryCode} decorative />
-                          {countryName}
-                        </span>
+                      {/* A known city decides the country, so it can only
+                          be supplied or changed here while there is none. */}
+                      {(countryName || cityGap) && (
+                        <ContributableFact
+                          eventId={event.id}
+                          kind="country"
+                          isGap={!countryName}
+                          canContribute={canContribute && cityGap}
+                          gapLabel="Add country"
+                          gapSize="md"
+                        >
+                          <span className="inline-flex items-center gap-2 font-bold">
+                            <CountryFlag
+                              code={eventCard?.countryCode}
+                              decorative
+                            />
+                            {countryName}
+                          </span>
+                        </ContributableFact>
                       )}
 
                       {event.eventDetails.eventType && (

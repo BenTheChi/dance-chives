@@ -19,7 +19,11 @@ import {
 } from "../../types/video";
 import { UserSearchItem } from "../../types/user";
 import { City } from "../../types/city";
-import { isValidCountryCode, normalizeCountryCode } from "@/lib/utils/countries";
+import {
+  getCountry,
+  isValidCountryCode,
+  normalizeCountryCode,
+} from "@/lib/utils/countries";
 import {
   getNeo4jRoleFormats,
   isValidRole,
@@ -6411,6 +6415,86 @@ export async function setEventCityInGraph(
     );
 
     return oldCity;
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * File an event that has no known city under a country, or under none.
+ *
+ * Only the event's own edge changes. `placeholderCityId` is the sentinel to
+ * leave it on ("unknown"), or null for no city node at all; the placeholder is
+ * shared by every such event, so it must never be linked to a country itself.
+ * Any real city is removed, which is what undoing a city correction needs.
+ */
+export async function setEventCountryOnlyInGraph(
+  eventId: string,
+  placeholderCityId: string | null,
+  countryCode: string | null
+): Promise<{ id: string; name: string } | null> {
+  const session = driver.session();
+  try {
+    const country = getCountry(countryCode);
+    const result = await session.run(
+      `MATCH (e:Event {id: $eventId})
+       OPTIONAL MATCH (e)-[i:IN]->(old:City)
+       OPTIONAL MATCH (e)-[k:IN]->(:Country)
+       WITH e, collect(DISTINCT i) AS cityEdges, collect(DISTINCT k) AS countryEdges,
+            head(collect(old.id)) AS oldId, head(collect(old.name)) AS oldName
+       FOREACH (edge IN cityEdges | DELETE edge)
+       FOREACH (edge IN countryEdges | DELETE edge)
+       WITH e, oldId, oldName
+       OPTIONAL MATCH (p:City {id: $placeholderCityId})
+       FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END |
+         MERGE (e)-[:IN]->(p)
+       )
+       FOREACH (_ IN CASE WHEN $countryCode IS NULL THEN [] ELSE [1] END |
+         MERGE (c:Country {code: $countryCode})
+         ON CREATE SET c.name = $countryName, c.slug = $countrySlug
+         MERGE (e)-[:IN]->(c)
+       )
+       SET e.updatedAt = $updatedAt
+       RETURN oldId, oldName`,
+      {
+        eventId,
+        placeholderCityId,
+        countryCode: country?.code ?? null,
+        countryName: country?.name ?? null,
+        countrySlug: country?.slug ?? null,
+        updatedAt: new Date().toISOString(),
+      }
+    );
+
+    if (result.records.length === 0) {
+      throw new Error(`Event ${eventId} not found in graph`);
+    }
+    const id = result.records[0].get("oldId");
+    return id ? { id, name: result.records[0].get("oldName") } : null;
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * The placeholder city an event without a real one hangs off, or null for none.
+ * Throws if it has a real city after all, so nobody detaches that by mistake.
+ */
+export async function getEventPlaceholderCityId(
+  eventId: string
+): Promise<string | null> {
+  const session = driver.session();
+  try {
+    const result = await session.run(
+      `MATCH (:Event {id: $eventId})-[:IN]->(c:City)
+       RETURN c.id AS id`,
+      { eventId }
+    );
+    const id = result.records[0]?.get("id") ?? null;
+    if (id && !isSentinelCityId(id)) {
+      throw new Error(`Event ${eventId} already has a city`);
+    }
+    return id;
   } finally {
     await session.close();
   }

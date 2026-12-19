@@ -609,7 +609,7 @@ model Contribution {
   sectionId String?
   videoId   String?
 
-  /// city | date | styles | title | series | participant
+  /// city | country | date | styles | title | series | participant
   field    String
   /// Exact prior value — never null in practice; nullable only for fields that
   /// genuinely had no value before (an unset city).

@@ -15,11 +15,21 @@ import { CitySearchInput } from "@/components/CitySearchInput";
 import { StyleMultiSelect } from "@/components/ui/style-multi-select";
 import {
   applyCityCorrection,
+  applyCountryCorrection,
   applyDateCorrection,
   applyStyleCorrection,
   type DatePrecision,
 } from "@/lib/server_actions/contribution_actions";
 import { City } from "@/types/city";
+import { CountryFlag } from "@/components/CountryFlag";
+import { COUNTRIES } from "@/lib/utils/countries";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * The correction surfaces a member reaches from a fact's disclosure.
@@ -34,7 +44,7 @@ import { City } from "@/types/city";
  * gate.
  */
 
-type CorrectionKind = "city" | "date" | "styles";
+type CorrectionKind = "city" | "country" | "date" | "styles";
 
 interface CorrectionDialogProps {
   eventId: string;
@@ -46,6 +56,7 @@ interface CorrectionDialogProps {
 
 const TITLES: Record<CorrectionKind, string> = {
   city: "Where was this event?",
+  country: "Which country was this event in?",
   date: "When was this event?",
   styles: "Which styles were danced?",
 };
@@ -68,6 +79,9 @@ export function CorrectionDialog({
 
             {kind === "city" ? (
               <CityCorrection eventId={eventId} onDone={onClose} />
+            ) : null}
+            {kind === "country" ? (
+              <CountryCorrection eventId={eventId} onDone={onClose} />
             ) : null}
             {kind === "date" ? (
               <DateCorrection eventId={eventId} onDone={onClose} />
@@ -155,6 +169,61 @@ function CityCorrection({
         <Actions pending={pending} disabled={!city} onCancel={onDone} />
       </form>
     </Form>
+  );
+}
+
+const COUNTRIES_BY_NAME = [...COUNTRIES].sort((a, b) =>
+  a.name.localeCompare(b.name),
+);
+
+function CountryCorrection({
+  eventId,
+  onDone,
+}: {
+  eventId: string;
+  onDone: () => void;
+}) {
+  const [code, setCode] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  function submit() {
+    startTransition(async () => {
+      const result = await applyCountryCorrection(eventId, code);
+      if (result.status === 200) {
+        toast.success("Country updated — thank you");
+        onDone();
+      } else {
+        toast.error("error" in result ? result.error : "Could not save that");
+      }
+    });
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      className="space-y-4"
+    >
+      <Select value={code} onValueChange={setCode}>
+        <SelectTrigger aria-label="Country" className="w-full">
+          <SelectValue placeholder="Choose a country…" />
+        </SelectTrigger>
+        <SelectContent>
+          {COUNTRIES_BY_NAME.map((country) => (
+            <SelectItem key={country.code} value={country.code}>
+              <CountryFlag code={country.code} decorative />
+              {country.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-sm">
+        If you know the city, add that instead — it sets the country too.
+      </p>
+      <Actions pending={pending} disabled={!code} onCancel={onDone} />
+    </form>
   );
 }
 

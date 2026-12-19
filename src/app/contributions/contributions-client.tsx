@@ -33,6 +33,7 @@ export interface ContributionRow {
 const FIELD_FILTERS: (ContributionField | "all")[] = [
   "all",
   "city",
+  "country",
   "date",
   "styles",
   "title",

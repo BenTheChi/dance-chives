@@ -14,6 +14,7 @@ jest.mock("@/lib/server_actions/contribution_actions", () => ({
 describe("CorrectionDialog", () => {
   it.each([
     ["city", "Where was this event?"],
+    ["country", "Which country was this event in?"],
     ["date", "When was this event?"],
     ["styles", "Which styles were danced?"],
   ] as const)("opens the %s correction", (kind, title) => {
