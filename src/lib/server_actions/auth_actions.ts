@@ -78,6 +78,15 @@ export async function signOutAccount() {
   await signOut({ redirectTo: "/" });
 }
 
+/**
+ * Every export in this file can be called straight from a browser, whether or
+ * not a page uses it, so a check in the calling page or route protects nothing.
+ */
+async function isSignedInAdmin(): Promise<boolean> {
+  const session = await auth();
+  return (session?.user?.auth ?? 0) >= AUTH_LEVELS.ADMIN;
+}
+
 async function findUnclaimedUserByInstagram(instagram: string) {
   const session = driver.session();
   try {
@@ -224,6 +233,10 @@ export const executeAccountMerge = logged("user.merge", async function executeAc
   wipeRelationships?: boolean;
   targetInstagram?: string | null;
 }) {
+  if (!(await isSignedInAdmin())) {
+    throw new Error("Only an admin can merge accounts");
+  }
+
   const { sourceUserId, targetUserId, wipeRelationships, targetInstagram } =
     params;
 
@@ -861,9 +874,13 @@ export const signup = logged("user.signup", async function signup(
 });
 
 /**
- * Update user's auth level in PostgreSQL
+ * Update user's auth level in PostgreSQL. Admins only.
  */
 export const updateUserAuthLevel = logged("user.auth-level", async function updateUserAuthLevel(userId: string, authLevel: number) {
+  if (!(await isSignedInAdmin())) {
+    return { success: false, error: "Insufficient permissions" };
+  }
+
   try {
     const updatedUser = await prisma.user.update({
       where: { id: userId },
@@ -884,47 +901,6 @@ export const updateUserAuthLevel = logged("user.auth-level", async function upda
     return { success: false, error: "Failed to update auth level" };
   }
 });
-
-/**
- * Update current user's auth level (for self-service)
- */
-export const updateMyAuthLevel = logged("user.auth-level", async function updateMyAuthLevel(authLevel: number) {
-  const session = await auth();
-
-  if (!session?.user?.id) {
-    return { success: false, error: "Not authenticated" };
-  }
-
-  return await updateUserAuthLevel(session.user.id, authLevel);
-});
-
-/**
- * Get user's current auth level from PostgreSQL
- */
-export async function getUserAuthLevel(userId?: string) {
-  const session = await auth();
-  const targetUserId = userId || session?.user?.id;
-
-  if (!targetUserId) {
-    return { success: false, error: "No user ID provided" };
-  }
-
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { auth: true, email: true, name: true },
-    });
-
-    if (!user) {
-      return { success: false, error: "User not found" };
-    }
-
-    return { success: true, authLevel: user.auth, user };
-  } catch (error) {
-    console.error("Failed to get user auth level:", error);
-    return { success: false, error: "Failed to get auth level" };
-  }
-}
 
 /**
  * Get complete user profile from Neo4j by userId or username
