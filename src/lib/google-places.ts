@@ -3,6 +3,8 @@
  * Only called when necessary - check Neo4j first before using these functions
  */
 
+import { currentTimezoneName } from "@/lib/timezone-aliases";
+
 const GOOGLE_PLACES_API_KEY =
   process.env.GOOGLE_PLACES_API_KEY ||
   process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -171,7 +173,7 @@ export async function getTimezone(
   }
 
   return {
-    timeZoneId: data.timeZoneId,
+    timeZoneId: currentTimezoneName(data.timeZoneId),
     timeZoneName: data.timeZoneName,
   };
 }
